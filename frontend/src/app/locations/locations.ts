@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterLink, Router } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { apiBaseUrl } from '../api/api-base-url';
 import type { LocationDetails, LocationHours, LocationResponse } from '../types/location';
 import { locationCoverImage } from '../types/location-cover-image';
@@ -13,10 +13,8 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatIconModule } from '@angular/material/icon';
 import { MatChipsModule } from '@angular/material/chips';
-import { MatButtonModule } from '@angular/material/button';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatSelectModule } from '@angular/material/select';
-import { AuthService } from '../auth.service';
 
 @Component({
   selector: 'app-locations',
@@ -30,7 +28,6 @@ import { AuthService } from '../auth.service';
     MatInputModule,
     MatIconModule,
     MatChipsModule,
-    MatButtonModule,
     MatToolbarModule,
     MatSelectModule,
   ],
@@ -42,8 +39,6 @@ export class Locations {
   selectedTag = '';
   readonly locations = signal<LocationDetails[]>([]);
   private readonly http = inject(HttpClient);
-  private readonly router = inject(Router);
-  readonly auth = inject(AuthService);
 
   constructor() {
     this.http.get<LocationResponse[]>(`${apiBaseUrl}/locations/`).subscribe({
@@ -129,14 +124,6 @@ export class Locations {
     }).format(new Date());
 
     return hall.hours.find((hours) => hours.day === today);
-  }
-
-  logout(): void {
-    document.cookie = 'mockAuth=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
-    sessionStorage.removeItem('currentAccount');
-    sessionStorage.removeItem('accessToken');
-
-    this.router.navigate(['/login']);
   }
 }
 

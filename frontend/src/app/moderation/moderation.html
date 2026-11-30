@@ -1,90 +1,226 @@
-<mat-toolbar>
-  <span>Moderation</span>
-  <span class="spacer"></span>
-  <button mat-button type="button" (click)="logout()">Sign out</button>
-</mat-toolbar>
-
 <main>
+  <header class="page-heading">
+    <h1>Moderation dashboard</h1>
+    <p>Review content, manage accounts, and track moderation activity.</p>
+  </header>
+
   @if (errorMessage()) {
-    <p class="error" role="alert">{{ errorMessage() }}</p>
+    <div class="error" role="alert">{{ errorMessage() }}</div>
   }
 
-  <section>
-    <h1>Moderation queue</h1>
-    <div class="filters">
-      <mat-form-field>
-        <mat-label>Content type</mat-label>
-        <mat-select [(ngModel)]="targetType" (selectionChange)="loadQueue()">
-          <mat-option value="">All</mat-option>
-          <mat-option value="review">Reviews</mat-option>
-          <mat-option value="photo">Photos</mat-option>
-          <mat-option value="account">Accounts</mat-option>
-        </mat-select>
-      </mat-form-field>
-      <mat-form-field>
-        <mat-label>Reason</mat-label>
-        <input matInput [(ngModel)]="reasonFilter" (keyup.enter)="loadQueue()">
-      </mat-form-field>
-      <button mat-flat-button type="button" (click)="loadQueue()" [disabled]="loading()">Refresh</button>
-    </div>
+  <mat-tab-group class="dashboard-tabs" animationDuration="0ms">
+    <mat-tab label="Reviews">
+      <section class="tab-content" aria-label="Review moderation">
+        <div class="section-heading">
+          <div>
+            <h2>Review management</h2>
+            <p>Reviews are ordered by most recently updated.</p>
+          </div>
+          <button mat-flat-button type="button" (click)="loadReviews()" [disabled]="loading()">Refresh reviews</button>
+        </div>
 
-    @for (report of reports(); track report.uuid) {
-      <article class="report">
-        <header><strong>{{ report.target_type }}</strong><span>{{ report.created_at | date:'medium' }}</span></header>
-        <p>{{ report.reason }}</p>
-        <pre>{{ report.target | json }}</pre>
-        @if (report.target_type !== 'account') {
-          <button mat-button type="button" (click)="moderate(report, 'hide')">Hide</button>
-          <button mat-button type="button" (click)="moderate(report, 'restore')">Restore</button>
-          <button mat-button type="button" (click)="moderate(report, 'remove')">Remove</button>
+        <div class="filters">
+          <mat-form-field>
+            <mat-label>Visibility</mat-label>
+            <mat-select [(ngModel)]="visibilityFilter">
+              <mat-option value="">All visibility</mat-option>
+              <mat-option value="public">Visible</mat-option>
+              <mat-option value="hidden">Hidden</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field>
+            <mat-label>Dining hall</mat-label>
+            <mat-select [(ngModel)]="locationFilter">
+              <mat-option value="">All locations</mat-option>
+              @for (location of locations(); track location.uuid) {
+                <mat-option [value]="location.uuid">{{ location.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field>
+            <mat-label>Moderation status</mat-label>
+            <mat-select [(ngModel)]="moderationFilter">
+              <mat-option value="">All statuses</mat-option>
+              <mat-option value="needs_review">Needs review</mat-option>
+              <mat-option value="reviewed">Reviewed</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field class="page-size">
+            <mat-label>Rows per page</mat-label>
+            <mat-select [ngModel]="pageSize()" (ngModelChange)="changePageSize($event)">
+              <mat-option [value]="5">5</mat-option>
+              <mat-option [value]="10">10</mat-option>
+              <mat-option [value]="25">25</mat-option>
+              <mat-option [value]="50">50</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <button mat-button type="button" (click)="applyFilters()" [disabled]="loading()">Apply filters</button>
+        </div>
+
+        @if (loading()) {
+          <mat-progress-bar mode="indeterminate" aria-label="Loading reviews"></mat-progress-bar>
+        } @else if (reviews().length === 0) {
+          <p class="empty-state">No reviews match these filters.</p>
+        } @else {
+          <div class="review-feed">
+            @for (review of reviews(); track review.uuid) {
+              <details
+                class="review-entry"
+                [class.reviewed-entry]="review.moderationStatus === 'reviewed'"
+                [open]="review.moderationStatus !== 'reviewed'"
+              >
+                <summary class="review-summary">
+                  <span class="review-summary-header">
+                    <mat-icon>account_circle</mat-icon>
+                    <span>
+                      <strong>{{ review.reviewerName }}</strong>
+                      <small>{{ review.mealType }} · {{ review.createdAt | date:'mediumDate' }} · {{ review.locationName }}</small>
+                    </span>
+                  </span>
+                  <span class="review-summary-verdict">
+                    <span class="status-chip" [class.needs-review]="review.moderationStatus === 'needs_review'">
+                      {{ review.moderationStatus === 'needs_review' ? 'Needs review' : 'Reviewed' }}
+                    </span>
+                    <span class="review-summary-rating"><mat-icon>star</mat-icon>{{ review.rating | number:'1.1-1' }}</span>
+                  </span>
+                </summary>
+                <div class="review-content">
+                  <ng-container [ngTemplateOutlet]="reviewBody" [ngTemplateOutletContext]="{ review: review }"></ng-container>
+                </div>
+              </details>
+
+              <ng-template #reviewBody let-review="review">
+                <app-review-item
+                  [review]="review"
+                  [authorName]="review.reviewerName"
+                  [locationName]="review.locationName"
+                  [moderationView]="true"
+                  [hideHeader]="true"
+                />
+                <div class="review-moderation-row">
+                  <div class="review-moderation-meta">
+                    <span class="status-chip" [class.hidden]="review.visibility === 'hidden'">
+                      {{ review.visibility === 'hidden' ? 'Hidden' : 'Visible' }}
+                    </span>
+                    <span class="status-chip" [class.needs-review]="review.moderationStatus === 'needs_review'">
+                      {{ review.moderationStatus === 'needs_review' ? 'Needs review' : 'Reviewed' }}
+                    </span>
+                    <small>Updated {{ review.updatedAt | date:'mediumDate' }}</small>
+                  </div>
+                  <div class="review-actions">
+                    @if (review.visibility === 'hidden') {
+                      <button mat-button type="button" (click)="moderateReview(review, 'restore')">Restore review</button>
+                    } @else {
+                      <button mat-button type="button" (click)="moderateReview(review, 'hide')">Hide review</button>
+                    }
+                    @if (review.moderationStatus === 'needs_review') {
+                      <button mat-button type="button" (click)="moderateReview(review, 'mark-reviewed')">Mark as reviewed</button>
+                    }
+                    <button mat-button type="button" color="warn" (click)="moderateReview(review, 'delete')">Delete review</button>
+                    @for (photoId of review.photoIds ?? []; track photoId; let index = $index) {
+                      <button mat-button type="button" (click)="removePhoto(review, photoId)">Remove image {{ index + 1 }}</button>
+                    }
+                  </div>
+                </div>
+              </ng-template>
+            }
+          </div>
         }
-        <mat-form-field>
-          <mat-label>Resolution</mat-label>
-          <input matInput [(ngModel)]="resolution">
-        </mat-form-field>
-        <mat-select [(ngModel)]="selectedAction" aria-label="Report resolution">
-          <mat-option value="dismissed">Dismiss</mat-option>
-          <mat-option value="resolved">Resolve</mat-option>
-          <mat-option value="skipped">Skip</mat-option>
-          <mat-option value="escalated">Escalate</mat-option>
-        </mat-select>
-        <button mat-flat-button type="button" (click)="resolve(report)">Save resolution</button>
-      </article>
-    } @empty {
-      <p>No open reports match these filters.</p>
-    }
-  </section>
 
-  @if (isAdmin) {
-    <section>
-      <h2>Account controls</h2>
-      @for (account of accounts(); track account.uuid) {
-        <div class="account-row">
-          <span>{{ account.username }} ({{ account.role }})</span>
-          @if (account.status === 'suspended') {
-            <button mat-button type="button" (click)="suspend(account.uuid, false)">Unsuspend</button>
-          } @else {
-            <button mat-button type="button" (click)="suspend(account.uuid, true)">Suspend</button>
+        @if (total() > 0) {
+          <nav class="pagination" aria-label="Review pages">
+            <button mat-stroked-button type="button" [disabled]="page() <= 1 || loading()" (click)="goToPage(page() - 1)">Previous</button>
+            <span>Page {{ page() }} of {{ totalPages }}</span>
+            <button mat-stroked-button type="button" [disabled]="page() >= totalPages || loading()" (click)="goToPage(page() + 1)">Next</button>
+          </nav>
+        }
+      </section>
+    </mat-tab>
+
+    <mat-tab label="Users">
+      <section class="tab-content" aria-label="User management">
+        @if (isAdmin) {
+          <div class="section-heading">
+            <div>
+              <h2>Account controls</h2>
+              <p>Review account status and apply restrictions when needed.</p>
+            </div>
+          </div>
+
+          <div class="account-list">
+            @for (account of accounts(); track account.uuid) {
+              <mat-card class="account-card">
+                <div class="account-row">
+                  <div>
+                    <strong>{{ account.username }}</strong>
+                    <span class="account-role">{{ account.role }}</span>
+                  </div>
+                  @if (account.status === 'suspended') {
+                    <button mat-button type="button" (click)="suspend(account.uuid, false)">Unsuspend</button>
+                  } @else {
+                    <button mat-button type="button" (click)="suspend(account.uuid, true)">Suspend</button>
+                  }
+                </div>
+              </mat-card>
+            } @empty {
+              <p class="empty-state">No accounts are available.</p>
+            }
+          </div>
+
+          <div class="block-section">
+            <h3>Block account creation</h3>
+            <p>Prevent account creation using a matching email, domain, or username.</p>
+            <div class="block-form">
+              <mat-form-field>
+                <mat-label>Email</mat-label>
+                <input matInput [(ngModel)]="blockEmail">
+              </mat-form-field>
+              <mat-form-field>
+                <mat-label>Domain</mat-label>
+                <input matInput [(ngModel)]="blockDomain">
+              </mat-form-field>
+              <mat-form-field>
+                <mat-label>Username</mat-label>
+                <input matInput [(ngModel)]="blockUsername">
+              </mat-form-field>
+              <mat-form-field>
+                <mat-label>Reason</mat-label>
+                <input matInput [(ngModel)]="blockReason">
+              </mat-form-field>
+              <button mat-flat-button type="button" (click)="createBlock()">Add block</button>
+            </div>
+          </div>
+        } @else {
+          <p class="empty-state" role="status">Administrator permissions are required to manage users.</p>
+        }
+      </section>
+    </mat-tab>
+
+    <mat-tab label="Audit History">
+      <section class="tab-content" aria-label="Moderation audit history">
+        <div class="section-heading">
+          <div>
+            <h2>Audit history</h2>
+            <p>Review actions taken by administrators and moderators.</p>
+          </div>
+        </div>
+        <div class="audit-list">
+          @for (entry of audit(); track entry.uuid) {
+            <mat-card class="audit-card">
+              <mat-card-content>
+                <div class="audit-heading">
+                  <strong>{{ entry.action }}</strong>
+                  <time>{{ entry.created_at | date:'medium' }}</time>
+                </div>
+                <p>{{ entry.target_type }}/{{ entry.target_id }}</p>
+                <p class="audit-reason">{{ entry.reason || 'No reason provided' }}</p>
+              </mat-card-content>
+            </mat-card>
+          } @empty {
+            <p class="empty-state">No audit records available.</p>
           }
         </div>
-      }
-      <h2>Block account creation</h2>
-      <div class="block-form">
-        <input aria-label="Blocked email" placeholder="Email" [(ngModel)]="blockEmail">
-        <input aria-label="Blocked domain" placeholder="Domain" [(ngModel)]="blockDomain">
-        <input aria-label="Blocked username" placeholder="Username" [(ngModel)]="blockUsername">
-        <input aria-label="Block reason" placeholder="Reason" [(ngModel)]="blockReason">
-        <button mat-flat-button type="button" (click)="createBlock()">Add block</button>
-      </div>
-    </section>
-  }
-
-  <section>
-    <h2>Audit history</h2>
-    @for (entry of audit(); track entry.uuid) {
-      <p class="audit-entry"><strong>{{ entry.action }}</strong> {{ entry.target_type }}/{{ entry.target_id }} — {{ entry.reason || 'No reason' }} ({{ entry.created_at | date:'short' }})</p>
-    } @empty {
-      <p>No audit records available.</p>
-    }
-  </section>
+      </section>
+    </mat-tab>
+  </mat-tab-group>
 </main>

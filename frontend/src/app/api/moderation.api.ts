@@ -2,6 +2,8 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { apiBaseUrl } from './api-base-url';
 import type { Account } from '../types/auth';
+import type { ReviewResponse } from '../types/review';
+import type { LocationResponse } from '../types/location';
 
 export type ReportTargetType = 'review' | 'photo' | 'account';
 export type ReportStatus = 'open' | 'skipped' | 'dismissed' | 'resolved' | 'escalated';
@@ -29,10 +31,17 @@ export interface AuditRecord {
   metadata: Record<string, unknown>;
 }
 
-export interface QueueResponse {
+export interface ModerationReviewResponse extends ReviewResponse {
+  reviewer_name: string;
+  username: string;
+  location_name: string;
+}
+
+export interface ModerationReviewPage {
   page: number;
   page_size: number;
-  items: Report[];
+  total: number;
+  items: ModerationReviewResponse[];
 }
 
 export interface AccountBlock {
@@ -54,35 +63,48 @@ export class ModerationApi {
     return this.http.post<Report>(`${this.baseUrl}/reports`, { target_type, target_id, reason });
   }
 
-  getQueue(page = 1, pageSize = 25, targetType?: ReportTargetType, reason?: string, newestFirst = false) {
-    let params = new HttpParams().set('page', page).set('page_size', pageSize).set('newest_first', newestFirst);
-    if (targetType) params = params.set('target_type', targetType);
-    if (reason?.trim()) params = params.set('reason', reason.trim());
-    return this.http.get<QueueResponse>(`${this.baseUrl}/moderation/queue`, { params });
+  getReviews(
+    page = 1,
+    pageSize = 25,
+    visibility?: 'public' | 'hidden',
+    locationId?: string,
+    moderationStatus?: 'needs_review' | 'reviewed',
+  ) {
+    let params = new HttpParams().set('page', page).set('page_size', pageSize);
+    if (visibility) params = params.set('visibility', visibility);
+    if (locationId) params = params.set('location_id', locationId);
+    if (moderationStatus) params = params.set('moderation_status', moderationStatus);
+    return this.http.get<ModerationReviewPage>(`${this.baseUrl}/moderation/reviews`, { params });
   }
 
-  getReport(reportId: string) {
-    return this.http.get<Report>(`${this.baseUrl}/moderation/reports/${encodeURIComponent(reportId)}`);
+  getLocations() {
+    return this.http.get<LocationResponse[]>(`${this.baseUrl}/locations/`);
   }
 
-  resolveReport(reportId: string, action: ReportStatus, resolution: string) {
-    return this.http.post<Report>(
-      `${this.baseUrl}/moderation/reports/${encodeURIComponent(reportId)}/resolve`,
-      { action, resolution },
-    );
-  }
-
-  moderateReview(reviewId: string, action: 'hide' | 'restore' | 'remove', reason: string) {
+  moderateReview(reviewId: string, action: 'hide' | 'restore', reason = '') {
     return this.http.post<Record<string, unknown>>(
       `${this.baseUrl}/moderation/reviews/${encodeURIComponent(reviewId)}/${action}`,
       { reason },
     );
   }
 
-  moderatePhoto(photoId: string, action: 'hide' | 'restore' | 'remove', reason: string) {
+  markReviewReviewed(reviewId: string, reason = '') {
     return this.http.post<Record<string, unknown>>(
-      `${this.baseUrl}/moderation/photos/${encodeURIComponent(photoId)}/${action}`,
+      `${this.baseUrl}/moderation/reviews/${encodeURIComponent(reviewId)}/mark-reviewed`,
       { reason },
+    );
+  }
+
+  deleteReview(reviewId: string, reason = '') {
+    return this.http.delete<void>(`${this.baseUrl}/moderation/reviews/${encodeURIComponent(reviewId)}`, {
+      body: { reason },
+    });
+  }
+
+  removeReviewPhoto(reviewId: string, photoId: string, reason: string) {
+    return this.http.delete<Record<string, unknown>>(
+      `${this.baseUrl}/moderation/reviews/${encodeURIComponent(reviewId)}/photos/${encodeURIComponent(photoId)}`,
+      { body: { reason } },
     );
   }
 

@@ -9,6 +9,10 @@ export interface Review {
   updatedAt: Date;
   photoIds?: string[];
   favoriteDishes?: string[];
+  visibility?: 'public' | 'hidden';
+  moderationStatus?: 'needs_review' | 'reviewed';
+  moderatedAt?: Date | null;
+  moderatedBy?: string | null;
 }
 
 export interface ReviewResponse {
@@ -22,4 +26,8 @@ export interface ReviewResponse {
   updated_at: string;
   photo_ids?: string[] | null;
   favorite_dishes?: string[] | null;
+  visibility?: 'public' | 'hidden';
+  moderation_status?: 'needs_review' | 'reviewed';
+  moderated_at?: string | null;
+  moderated_by?: string | null;
 }

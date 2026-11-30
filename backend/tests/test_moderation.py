@@ -111,9 +111,7 @@ async def test_moderator_hide_action_updates_review_and_audit(
     )
     await mock_db["reviews"].insert_one({"uuid": "review-4", "rating": 9})
 
-    hidden = await client.post(
-        "/moderation/reviews/review-4/hide", json={"reason": "policy violation"}
-    )
+    hidden = await client.post("/moderation/reviews/review-4/hide", json={"reason": ""})
 
     assert hidden.status_code == 200
     assert hidden.json()["visibility"] == "hidden"
@@ -122,6 +120,105 @@ async def test_moderator_hide_action_updates_review_and_audit(
     )
     assert audit["action"] == "hide_review"
     assert audit["actor_user_id"] == "user-123"
+    assert audit["reason"] == ""
+    assert hidden.json()["moderation_status"] == "reviewed"
+    assert hidden.json()["moderated_by"] == "user-123"
+
+
+@pytest.mark.asyncio
+async def test_review_management_queue_is_updated_sorted_and_filterable(
+    client, mock_db, moderation_controller
+):
+    await mock_db["users"].update_one(
+        {"uuid": "user-123"}, {"$set": {"role": "moderator"}}
+    )
+    await mock_db["locations"].insert_one(
+        {"uuid": "hall-1", "name": "Rand"}
+    )
+    await mock_db["reviews"].insert_many([
+        {
+            "uuid": "old-review",
+            "user_id": "user-123",
+            "location_id": "hall-1",
+            "updated_at": "2026-01-01T00:00:00Z",
+            "visibility": "public",
+            "moderation_status": "needs_review",
+        },
+        {
+            "uuid": "new-review",
+            "user_id": "user-123",
+            "location_id": "hall-1",
+            "updated_at": "2026-02-01T00:00:00Z",
+            "visibility": "hidden",
+            "moderation_status": "reviewed",
+        },
+    ])
+
+    queue = await client.get("/moderation/reviews?page=1&page_size=1")
+    filtered = await client.get(
+        "/moderation/reviews?visibility=hidden&moderation_status=reviewed"
+    )
+
+    assert queue.status_code == 200
+    assert queue.json()["total"] == 2
+    assert queue.json()["items"][0]["uuid"] == "new-review"
+    assert queue.json()["items"][0]["location_name"] == "Rand"
+    assert filtered.status_code == 200
+    assert [item["uuid"] for item in filtered.json()["items"]] == ["new-review"]
+
+
+@pytest.mark.asyncio
+async def test_moderator_can_mark_reviewed_remove_photo_and_delete_review(
+    client, mock_db, moderation_controller
+):
+    await mock_db["users"].update_one(
+        {"uuid": "user-123"}, {"$set": {"role": "moderator"}}
+    )
+    await mock_db["reviews"].insert_one(
+        {"uuid": "review-actions", "photo_ids": ["photo-1"], "moderation_status": "needs_review"}
+    )
+
+    marked = await client.post(
+        "/moderation/reviews/review-actions/mark-reviewed",
+        json={"reason": ""},
+    )
+    hidden = await client.post(
+        "/moderation/reviews/review-actions/hide",
+        json={"reason": ""},
+    )
+    removed_photo = await client.request(
+        "DELETE",
+        "/moderation/reviews/review-actions/photos/photo-1",
+        json={"reason": "Image violates policy"},
+    )
+    deleted = await client.request(
+        "DELETE",
+        "/moderation/reviews/review-actions",
+        json={"reason": ""},
+    )
+
+    assert marked.status_code == 200
+    assert marked.json()["moderation_status"] == "reviewed"
+    marked_audit = await mock_db["moderation_audit"].find_one(
+        {"target_id": "review-actions", "action": "mark_reviewed"},
+        {"_id": 0, "reason": 1},
+    )
+    assert marked_audit["reason"] is None
+    assert hidden.status_code == 200
+    assert hidden.json()["visibility"] == "hidden"
+    assert removed_photo.status_code == 200
+    assert removed_photo.json()["photo_ids"] == []
+    assert deleted.status_code == 204
+    assert await mock_db["reviews"].find_one({"uuid": "review-actions"}) is None
+    audit_actions = await mock_db["moderation_audit"].find(
+        {"target_id": "review-actions"}, {"_id": 0, "action": 1}
+    ).to_list(None)
+    assert {item["action"] for item in audit_actions} == {
+        "mark_reviewed",
+        "hide_review",
+        "remove_review_image",
+        "delete_review",
+    }
 
 
 @pytest.mark.asyncio

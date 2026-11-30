@@ -21,7 +21,7 @@ def seed_follows() -> None:
 	client = MongoClient(MONGODB_URI)
 
 	try:
-		db = client["beli_db"]
+		db = client.get_default_database("beli_db")
 		users = [
 			user["uuid"]
 			for user in db["users"].find({}, {"_id": 0, "uuid": 1})
