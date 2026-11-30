@@ -244,6 +244,7 @@ class ModerationController:
         review = await self._reviews.find_one({"uuid": review_id})
         if review is None:
             raise TargetNotFoundError
+        affected_user_id = review.get("user_id")
         result = await self._reviews.delete_one({"uuid": review_id})
         if result.deleted_count == 0:
             raise TargetNotFoundError
@@ -253,7 +254,19 @@ class ModerationController:
                 {"_id": photo_id},
                 {"$set": {"metadata.unreferenced_since": now}},
             )
-        await self.record_audit("delete_review", actor_user_id, "review", review_id, reason)
+        metadata = (
+            {"affected_user_id": affected_user_id}
+            if affected_user_id
+            else None
+        )
+        await self.record_audit(
+            "delete_review",
+            actor_user_id,
+            "review",
+            review_id,
+            reason,
+            metadata,
+        )
 
     async def remove_review_photo(
         self, review_id: str, photo_id: str, actor_user_id: str, reason: str
@@ -327,9 +340,10 @@ class ModerationController:
         if report is None:
             raise TargetNotFoundError
         report["target"] = await self._target_details(report["target_type"], report["target_id"])
-        report["history"] = await self.audit_log(
+        history_page = await self.audit_log(
             page=1, page_size=100, target_type=report["target_type"], target_id=report["target_id"]
         )
+        report["history"] = history_page["items"]
         return report
 
     async def resolve_report(
@@ -436,14 +450,61 @@ class ModerationController:
         page_size: int,
         target_type: str | None = None,
         target_id: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> dict[str, Any]:
         query: dict[str, Any] = {}
         if target_type:
             query["target_type"] = target_type
         if target_id:
             query["target_id"] = target_id
+        total = await self._audit.count_documents(query)
         cursor = self._audit.find(query, {"_id": 0}).sort("created_at", -1).skip((page - 1) * page_size).limit(page_size)
-        return [record async for record in cursor]
+        items = [record async for record in cursor]
+        for record in items:
+            actor = await self._users.find_one(
+                {"uuid": record["actor_user_id"]},
+                {"_id": 0, "uuid": 1, "username": 1, "first_name": 1, "last_name": 1},
+            )
+            if actor:
+                record["actor_username"] = actor.get("username")
+                record["actor_name"] = self._user_display_name(actor)
+
+            affected_user_id = (
+                record.get("metadata", {}).get("affected_user_id")
+            )
+            if record["target_type"] == "review" and not affected_user_id:
+                review = await self._reviews.find_one(
+                    {"uuid": record["target_id"]},
+                    {"_id": 0, "user_id": 1},
+                )
+                if review:
+                    affected_user_id = review.get("user_id")
+            elif record["target_type"] == "account":
+                affected_user_id = record["target_id"]
+
+            if affected_user_id:
+                record["affected_user_id"] = affected_user_id
+                affected_user = await self._users.find_one(
+                    {"uuid": affected_user_id},
+                    {"_id": 0, "uuid": 1, "username": 1, "first_name": 1, "last_name": 1},
+                )
+                if affected_user:
+                    record["target_username"] = affected_user.get("username")
+                    record["target_name"] = self._user_display_name(affected_user)
+        return {
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+            "items": items,
+        }
+
+    @staticmethod
+    def _user_display_name(user: dict[str, Any]) -> str:
+        full_name = " ".join(
+            part.strip()
+            for part in (user.get("first_name"), user.get("last_name"))
+            if part and part.strip()
+        )
+        return full_name or user.get("username") or user["uuid"]
 
     async def suspend_account(
         self, user_id: str, actor_user_id: str, reason: str, suspended_until: datetime | None, appeal_notes: str | None

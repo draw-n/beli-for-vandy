@@ -12,6 +12,7 @@ import { MatCardModule } from '@angular/material/card';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTabsModule } from '@angular/material/tabs';
+import { MatTableModule } from '@angular/material/table';
 import { AuthService } from '../auth.service';
 import { AccountApi } from '../api/account.api';
 import { ModerationApi, type AuditRecord } from '../api/moderation.api';
@@ -46,6 +47,7 @@ type ReviewAction = 'hide' | 'restore' | 'mark-reviewed' | 'delete';
     MatProgressBarModule,
     MatSelectModule,
     MatTabsModule,
+    MatTableModule,
     MatDialogModule,
     ReviewItem,
   ],
@@ -66,6 +68,9 @@ export class ModerationDashboard {
   readonly page = signal(1);
   readonly total = signal(0);
   readonly pageSize = signal(5);
+  readonly auditPage = signal(1);
+  readonly auditTotal = signal(0);
+  readonly auditPageSize = signal(10);
   visibilityFilter: '' | 'public' | 'hidden' = '';
   locationFilter = '';
   moderationFilter: '' | 'needs_review' | 'reviewed' = '';
@@ -140,6 +145,15 @@ export class ModerationDashboard {
   goToPage(page: number): void {
     if (page < 1 || page > this.totalPages || this.loading()) return;
     this.loadReviews(page);
+  }
+
+  get auditTotalPages(): number {
+    return Math.max(1, Math.ceil(this.auditTotal() / this.auditPageSize()));
+  }
+
+  goToAuditPage(page: number): void {
+    if (page < 1 || page > this.auditTotalPages) return;
+    this.loadAudit(page);
   }
 
   moderateReview(review: ModerationReview, action: ReviewAction): void {
@@ -260,9 +274,13 @@ export class ModerationDashboard {
     }).afterClosed();
   }
 
-  private loadAudit(): void {
-    this.api.getAuditLog().subscribe({
-      next: (records) => this.audit.set(records),
+  private loadAudit(page = this.auditPage()): void {
+    this.api.getAuditLog(page, this.auditPageSize()).subscribe({
+      next: (response) => {
+        this.audit.set(response.items);
+        this.auditPage.set(response.page);
+        this.auditTotal.set(response.total);
+      },
       error: (error) => this.handleError(error),
     });
   }

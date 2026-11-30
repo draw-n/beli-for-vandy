@@ -1,4 +1,6 @@
 import pytest
+from datetime import datetime, timezone
+from uuid import uuid4
 
 from controllers.moderation import ModerationController
 from main import app
@@ -265,3 +267,94 @@ async def test_last_administrator_cannot_be_suspended(client, mock_db, moderatio
 
     assert response.status_code == 409
     assert response.json()["detail"] == "The last administrator cannot be suspended."
+
+
+@pytest.mark.asyncio
+async def test_audit_history_is_sorted_and_paginated(
+    client, mock_db, moderation_controller
+):
+    await mock_db["users"].update_one(
+        {"uuid": "user-123"}, {"$set": {"role": "moderator"}}
+    )
+    await mock_db["moderation_audit"].insert_many([
+        {
+            "uuid": str(uuid4()),
+            "action": "older_action",
+            "actor_user_id": "user-123",
+            "target_type": "review",
+            "target_id": "review-old",
+            "reason": None,
+            "metadata": {},
+            "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+        },
+        {
+            "uuid": str(uuid4()),
+            "action": "newer_action",
+            "actor_user_id": "user-123",
+            "target_type": "review",
+            "target_id": "review-new",
+            "reason": None,
+            "metadata": {},
+            "created_at": datetime(2026, 2, 1, tzinfo=timezone.utc),
+        },
+    ])
+
+    response = await client.get("/admin/audit-log?page=1&page_size=1")
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 2
+    assert response.json()["page"] == 1
+    assert response.json()["page_size"] == 1
+    assert response.json()["items"][0]["action"] == "newer_action"
+    assert response.json()["items"][0]["actor_name"] == "Test User"
+    assert response.json()["items"][0]["actor_username"] == "user-123"
+
+
+@pytest.mark.asyncio
+async def test_regular_user_cannot_read_audit_history(client, moderation_controller):
+    response = await client.get("/admin/audit-log")
+
+    assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_audit_history_resolves_actor_and_review_author(
+    client, mock_db, moderation_controller
+):
+    await mock_db["users"].update_one(
+        {"uuid": "user-123"},
+        {
+            "$set": {
+                "role": "moderator",
+                "first_name": "Morgan",
+                "last_name": "Admin",
+            }
+        },
+    )
+    await mock_db["users"].update_one(
+        {"uuid": "user-456"},
+        {
+            "$set": {
+                "first_name": "Riley",
+                "last_name": "Reviewer",
+            }
+        },
+    )
+    await mock_db["reviews"].insert_one(
+        {"uuid": "review-author", "user_id": "user-456", "rating": 8}
+    )
+
+    hidden = await client.post(
+        "/moderation/reviews/review-author/hide",
+        json={"reason": ""},
+    )
+    audit = await client.get("/admin/audit-log")
+
+    assert hidden.status_code == 200
+    assert audit.status_code == 200
+    entry = audit.json()["items"][0]
+    assert entry["actor_name"] == "Morgan Admin"
+    assert entry["actor_username"] == "user-123"
+    assert entry["target_name"] == "Riley Reviewer"
+    assert entry["target_username"] == "user-456"
+    assert entry["affected_user_id"] == "user-456"

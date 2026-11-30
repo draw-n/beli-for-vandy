@@ -60,3 +60,8 @@ class AuditRecord(BaseModel):
     reason: str | None = None
     created_at: datetime
     metadata: dict[str, object] = Field(default_factory=dict)
+    actor_name: str | None = None
+    actor_username: str | None = None
+    target_name: str | None = None
+    target_username: str | None = None
+    affected_user_id: str | None = None

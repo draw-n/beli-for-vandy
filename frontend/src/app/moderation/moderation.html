@@ -204,22 +204,72 @@
             <p>Review actions taken by administrators and moderators.</p>
           </div>
         </div>
-        <div class="audit-list">
-          @for (entry of audit(); track entry.uuid) {
-            <mat-card class="audit-card">
-              <mat-card-content>
-                <div class="audit-heading">
-                  <strong>{{ entry.action }}</strong>
+        @if (audit().length > 0) {
+          <div class="audit-table-wrapper">
+            <table mat-table [dataSource]="audit()" class="audit-table">
+              <ng-container matColumnDef="created_at">
+                <th mat-header-cell *matHeaderCellDef>Timestamp</th>
+                <td mat-cell *matCellDef="let entry">
                   <time>{{ entry.created_at | date:'medium' }}</time>
-                </div>
-                <p>{{ entry.target_type }}/{{ entry.target_id }}</p>
-                <p class="audit-reason">{{ entry.reason || 'No reason provided' }}</p>
-              </mat-card-content>
-            </mat-card>
-          } @empty {
-            <p class="empty-state">No audit records available.</p>
-          }
-        </div>
+                </td>
+              </ng-container>
+
+              <ng-container matColumnDef="action">
+                <th mat-header-cell *matHeaderCellDef>Action</th>
+                <td mat-cell *matCellDef="let entry">
+                  <strong>{{ entry.action }}</strong>
+                </td>
+              </ng-container>
+
+              <ng-container matColumnDef="actor">
+                <th mat-header-cell *matHeaderCellDef>Conducted by</th>
+                <td mat-cell *matCellDef="let entry">
+                  {{ entry.actor_name || entry.actor_username || entry.actor_user_id }}
+                  @if (entry.actor_username && entry.actor_name && entry.actor_username !== entry.actor_name) {
+                    (@{{ entry.actor_username }})
+                  }
+                </td>
+              </ng-container>
+
+              <ng-container matColumnDef="affected_user">
+                <th mat-header-cell *matHeaderCellDef>Affected user</th>
+                <td mat-cell *matCellDef="let entry">
+                  @if (entry.target_name || entry.target_username) {
+                    {{ entry.target_name || entry.target_username }}
+                    @if (entry.target_username && entry.target_name && entry.target_username !== entry.target_name) {
+                      (@{{ entry.target_username }})
+                    }
+                  } @else {
+                    <span aria-label="Not applicable">-</span>
+                  }
+                </td>
+              </ng-container>
+
+              <ng-container matColumnDef="reason">
+                <th mat-header-cell *matHeaderCellDef>Reason</th>
+                <td mat-cell *matCellDef="let entry">
+                  @if (entry.reason) {
+                    {{ entry.reason }}
+                  } @else {
+                    <span aria-label="No reason">-</span>
+                  }
+                </td>
+              </ng-container>
+
+              <tr mat-header-row *matHeaderRowDef="['created_at', 'action', 'actor', 'affected_user', 'reason']"></tr>
+              <tr mat-row *matRowDef="let row; columns: ['created_at', 'action', 'actor', 'affected_user', 'reason']"></tr>
+            </table>
+          </div>
+        } @else {
+          <p class="empty-state">No audit records available.</p>
+        }
+        @if (auditTotal() > 0) {
+          <nav class="pagination" aria-label="Audit history pages">
+            <button mat-stroked-button type="button" [disabled]="auditPage() <= 1" (click)="goToAuditPage(auditPage() - 1)">Previous</button>
+            <span>Page {{ auditPage() }} of {{ auditTotalPages }}</span>
+            <button mat-stroked-button type="button" [disabled]="auditPage() >= auditTotalPages" (click)="goToAuditPage(auditPage() + 1)">Next</button>
+          </nav>
+        }
       </section>
     </mat-tab>
   </mat-tab-group>

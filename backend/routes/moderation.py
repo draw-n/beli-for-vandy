@@ -266,5 +266,5 @@ async def delete_content(
 
 
 @router.get("/admin/audit-log")
-async def audit_log(page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=100), target_type: str | None = None, target_id: str | None = None, current_user: StoredUser = Depends(require_moderator), controller: ModerationController = Depends(get_moderation_controller)):
+async def audit_log(page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=100), target_type: str | None = None, target_id: str | None = None, current_user: StoredUser = Depends(require_moderator), controller: ModerationController = Depends(get_moderation_controller)):
     return await controller.audit_log(page=page, page_size=page_size, target_type=target_type, target_id=target_id)

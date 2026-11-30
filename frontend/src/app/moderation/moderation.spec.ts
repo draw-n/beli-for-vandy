@@ -33,7 +33,12 @@ function createDashboard(total = 1) {
       page,
       total,
     })),
-    getAuditLog: vi.fn(() => of([])),
+    getAuditLog: vi.fn((page = 1, pageSize = 10) => of({
+      page,
+      page_size: pageSize,
+      total: 0,
+      items: [],
+    })),
     getLocations: vi.fn(() => of([])),
     markReviewReviewed: vi.fn(() => of({})),
     moderateReview: vi.fn(() => of({})),

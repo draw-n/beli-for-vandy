@@ -29,6 +29,18 @@ export interface AuditRecord {
   reason?: string | null;
   created_at: string;
   metadata: Record<string, unknown>;
+  actor_name?: string | null;
+  actor_username?: string | null;
+  target_name?: string | null;
+  target_username?: string | null;
+  affected_user_id?: string | null;
+}
+
+export interface AuditPage {
+  page: number;
+  page_size: number;
+  total: number;
+  items: AuditRecord[];
 }
 
 export interface ModerationReviewResponse extends ReviewResponse {
@@ -129,10 +141,10 @@ export class ModerationApi {
     });
   }
 
-  getAuditLog(page = 1, pageSize = 50, targetType?: string, targetId?: string) {
+  getAuditLog(page = 1, pageSize = 10, targetType?: string, targetId?: string) {
     let params = new HttpParams().set('page', page).set('page_size', pageSize);
     if (targetType) params = params.set('target_type', targetType);
     if (targetId) params = params.set('target_id', targetId);
-    return this.http.get<AuditRecord[]>(`${this.baseUrl}/admin/audit-log`, { params });
+    return this.http.get<AuditPage>(`${this.baseUrl}/admin/audit-log`, { params });
   }
 }

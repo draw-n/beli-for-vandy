@@ -139,17 +139,13 @@ class UserController:
         )
         if updated is None:
             raise InvalidRoleChangeError
-        await self._database.get_collection("moderation_audit").insert_one(
-            {
-                "uuid": str(uuid4()),
-                "action": "change_role",
-                "actor_user_id": actor_uuid,
-                "target_type": "account",
-                "target_id": target_uuid,
-                "reason": "Privilege change confirmed by administrator",
-                "metadata": {"from": target.role, "to": role},
-                "created_at": datetime.now(timezone.utc),
-            }
+        await ModerationController(self._database).record_audit(
+            action="change_role",
+            actor_user_id=actor_uuid,
+            target_type="account",
+            target_id=target_uuid,
+            reason="Privilege change confirmed by administrator",
+            metadata={"from": target.role, "to": role},
         )
         return StoredUser.model_validate(updated)
 
