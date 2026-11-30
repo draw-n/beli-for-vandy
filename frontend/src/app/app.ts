@@ -1,6 +1,7 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { Navigation } from './components/navigation/navigation';
+import { AuthService } from './auth.service';
 
 @Component({
   selector: 'app-root',
@@ -9,4 +10,6 @@ import { Navigation } from './components/navigation/navigation';
   styleUrl: './app.css',
 })
 
-export class App{}   
+export class App {
+  readonly auth = inject(AuthService);
+}

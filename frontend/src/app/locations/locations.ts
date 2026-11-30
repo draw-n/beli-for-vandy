@@ -17,6 +17,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatSelectModule } from '@angular/material/select';
 import { AuthService } from '../auth.service';
+import { AuthSessionService } from '../auth-session.service';
 
 @Component({
   selector: 'app-locations',
@@ -44,6 +45,9 @@ export class Locations {
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
   readonly auth = inject(AuthService);
+  private readonly authSession = inject(AuthSessionService);
+  logoutMessage = '';
+  loggingOut = false;
 
   constructor() {
     this.http.get<LocationResponse[]>(`${apiBaseUrl}/locations/`).subscribe({
@@ -132,11 +136,18 @@ export class Locations {
   }
 
   logout(): void {
-    document.cookie = 'mockAuth=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
-    sessionStorage.removeItem('currentAccount');
-    sessionStorage.removeItem('accessToken');
-
-    this.router.navigate(['/login']);
+    if (this.loggingOut) return;
+    this.loggingOut = true;
+    this.logoutMessage = '';
+    this.authSession.logout().subscribe({
+      next: () => {
+        void this.router.navigate(['/login']);
+      },
+      error: () => {
+        this.logoutMessage = 'Could not log out. Your session is still active; please retry.';
+        this.loggingOut = false;
+      },
+    });
   }
 }
 

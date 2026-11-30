@@ -17,6 +17,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ReviewApi } from '../../api/review.api';
 import { apiBaseUrl } from '../../api/api-base-url';
 import { FavoriteDishesStore } from '../../favorite-dishes/favorite-dishes.store';
+import { AuthService } from '../../auth.service';
 
 interface ReviewDialogData {
   locationId: string;
@@ -50,6 +51,7 @@ interface SelectedPhoto {
 export class ReviewDialog implements OnDestroy {
   private readonly reviewApi = inject(ReviewApi);
   private readonly favoriteDishes = inject(FavoriteDishesStore);
+  private readonly auth = inject(AuthService);
   savedReview: ReviewResponse | null = null;
   private favoriteDishesToSave: string[] = [];
   readonly saving = signal(false);
@@ -131,12 +133,7 @@ export class ReviewDialog implements OnDestroy {
     }
     if (!this.validRating || !this.mealType) return;
 
-    let userId: string | undefined;
-    try {
-      userId = JSON.parse(sessionStorage.getItem('currentAccount') ?? 'null')?.uuid;
-    } catch {
-      // Missing or malformed account data requires signing in again.
-    }
+    const userId = this.auth.account()?.uuid;
     if (!userId) {
       this.errorMessage.set('Please log in before submitting a review.');
       return;
@@ -151,11 +148,6 @@ export class ReviewDialog implements OnDestroy {
       : this.selectedPhotos.length > 0 ||
         this.keptPhotoIds.length !== (this.data.review.photoIds ?? []).length ||
         this.keptPhotoIds.some((id, index) => id !== (this.data.review?.photoIds ?? [])[index]);
-    if (photosChanged && !sessionStorage.getItem('accessToken')) {
-      this.errorMessage.set('Please log in again before adding or changing photos.');
-      return;
-    }
-
     const now = new Date().toISOString();
     this.saving.set(true);
     this.errorMessage.set('');

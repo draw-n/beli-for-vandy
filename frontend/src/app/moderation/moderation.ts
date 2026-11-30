@@ -9,6 +9,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { AuthService } from '../auth.service';
+import { AuthSessionService } from '../auth-session.service';
 import { AccountApi } from '../api/account.api';
 import type { Account } from '../types/auth';
 import { ModerationApi, type AuditRecord, type Report, type ReportStatus, type ReportTargetType } from '../api/moderation.api';
@@ -23,6 +24,7 @@ import { ModerationApi, type AuditRecord, type Report, type ReportStatus, type R
 export class ModerationDashboard implements OnDestroy {
   private readonly api = inject(ModerationApi);
   private readonly auth = inject(AuthService);
+  private readonly authSession = inject(AuthSessionService);
   private readonly accountApi = inject(AccountApi);
   private readonly router = inject(Router);
   readonly reports = signal<Report[]>([]);
@@ -30,6 +32,7 @@ export class ModerationDashboard implements OnDestroy {
   readonly accounts = signal<Account[]>([]);
   readonly errorMessage = signal('');
   readonly loading = signal(false);
+  readonly loggingOut = signal(false);
   targetType: ReportTargetType | '' = '';
   reasonFilter = '';
   resolution = '';
@@ -117,8 +120,16 @@ export class ModerationDashboard implements OnDestroy {
   }
 
   logout(): void {
-    this.auth.clearSession();
-    void this.router.navigate(['/login']);
+    if (this.loggingOut()) return;
+    this.loggingOut.set(true);
+    this.errorMessage.set('');
+    this.authSession.logout().subscribe({
+      next: () => void this.router.navigate(['/login']),
+      error: () => {
+        this.errorMessage.set('Could not log out. Your session is still active; please retry.');
+        this.loggingOut.set(false);
+      },
+    });
   }
 
   ngOnDestroy(): void {

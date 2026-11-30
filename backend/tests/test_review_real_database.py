@@ -7,14 +7,14 @@ from httpx import ASGITransport, AsyncClient
 from motor.motor_asyncio import AsyncIOMotorClient
 
 import database
-from controllers.auth import issue_access_token
+from controllers.auth import session_cookie_name
+from controllers.session import SessionController
 from main import app
 from models.user import AccountStatus, UserRole, UserType
 from settings import get_settings
 
 
 REAL_DATABASE_NAME = "beli_integration_test"
-TEST_TOKEN_SECRET = "real-database-test-secret-with-sufficient-entropy"
 
 
 @pytest.mark.asyncio
@@ -40,17 +40,21 @@ async def test_create_review_persists_to_real_mongodb(monkeypatch):
     await mongo_client.admin.command("ping")
     reviews_collection = test_database.get_collection("reviews")
     users_collection = test_database.get_collection("users")
+    sessions_collection = test_database.get_collection("sessions")
     monkeypatch.setattr(database, "reviews_collection", reviews_collection)
     monkeypatch.setattr(database, "users_collection", users_collection)
-    monkeypatch.setenv("AUTH_TOKEN_SECRET", TEST_TOKEN_SECRET)
+    monkeypatch.setattr(database, "sessions_collection", sessions_collection)
+    monkeypatch.setenv("APP_ENVIRONMENT", "development")
+    monkeypatch.setenv("SESSION_COOKIE_SECURE", "false")
     get_settings.cache_clear()
 
     user_id = f"integration-user-{uuid4()}"
     location_id = f"integration-location-{uuid4()}"
     review_id = None
+    session_token = None
 
     try:
-        # Review creation requires an active account resolved from a bearer token.
+        # Review creation requires an active account resolved from a session cookie.
         await users_collection.insert_one({
             "uuid": user_id,
             "username": user_id,
@@ -66,13 +70,17 @@ async def test_create_review_persists_to_real_mongodb(monkeypatch):
             "status": AccountStatus.ACTIVE.value,
             "security_version": 0,
         })
-        token, _ = issue_access_token(user_id, TEST_TOKEN_SECRET)
+        session_token, _ = await SessionController(
+            sessions_collection
+        ).create_session(user_id, 0)
 
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             response = await client.post(
                 "/reviews/",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={
+                    "Cookie": f"{session_cookie_name()}={session_token}",
+                },
                 json={
                     "user_id": user_id,
                     "location_id": location_id,
@@ -96,6 +104,8 @@ async def test_create_review_persists_to_real_mongodb(monkeypatch):
     finally:
         if review_id is not None:
             await reviews_collection.delete_one({"uuid": review_id})
+        if session_token is not None:
+            await SessionController(sessions_collection).revoke_session(session_token)
         await users_collection.delete_one({"uuid": user_id})
         get_settings.cache_clear()
         mongo_client.close()

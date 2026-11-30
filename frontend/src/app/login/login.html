@@ -5,6 +5,10 @@
       <p>Discover your next favorite spot.</p>
     </div>
 
+    <p *ngIf="accountDeleted" role="status">Account deleted.</p>
+    <p *ngIf="accountCreated" role="status">Account created. Log in to continue.</p>
+    <p *ngIf="sessionExpired || auth.sessionExpired()" role="status">Your session expired. Please log in again.</p>
+
     <form (ngSubmit)="onSubmit()">
       <mat-form-field appearance="outline">
         <mat-label>Username</mat-label>

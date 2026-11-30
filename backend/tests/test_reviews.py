@@ -108,6 +108,56 @@ async def test_get_reviews(client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["needs_review", "reviewed"])
+async def test_review_endpoints_accept_newer_moderation_statuses(client, status):
+    await database.follows_collection.insert_one({
+        "from_user_id": "user-123",
+        "to_user_id": "user-456",
+        "is_mutual": True,
+    })
+    await database.reviews_collection.insert_many([
+        {
+            **REVIEW_DATA,
+            "uuid": "friend-review",
+            "user_id": "user-456",
+            "visibility": "public",
+            "moderation_status": status,
+        },
+        {
+            **REVIEW_DATA,
+            "uuid": "own-review",
+            "visibility": "public",
+            "moderation_status": status,
+        },
+        {
+            **REVIEW_DATA,
+            "uuid": "hidden-review",
+            "visibility": "hidden",
+            "moderation_status": status,
+        },
+    ])
+
+    listed = await client.get("/reviews/?location_id=location-456")
+    assert listed.status_code == 200
+    assert {review["uuid"] for review in listed.json()} == {"friend-review", "own-review"}
+    assert all(review["moderation_status"] == status for review in listed.json())
+
+    single = await client.get("/reviews/own-review")
+    assert single.status_code == 200
+    assert single.json()["moderation_status"] == status
+    assert (await client.get("/reviews/hidden-review")).status_code == 404
+
+    feed = await client.get("/reviews/friend-feed")
+    assert feed.status_code == 200
+    assert [review["uuid"] for review in feed.json()["reviews"]] == ["friend-review"]
+    assert feed.json()["reviews"][0]["moderation_status"] == status
+
+    updated = await client.put("/reviews/own-review", json={"note": "Updated"})
+    assert updated.status_code == 200
+    assert updated.json()["moderation_status"] == status
+
+
+@pytest.mark.asyncio
 async def test_friend_feed_returns_mutual_friend_reviews_in_pages_of_ten(client):
     await client.post(
         "/follows/",

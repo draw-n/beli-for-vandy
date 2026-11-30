@@ -47,8 +47,6 @@ export interface PublicAccount {
   home_city?: string | null;
 }
 
-export interface AccountLoginResponse extends Account {
-  access_token: string;
-  token_type: string;
-  expires_at: string;
+export interface AuthenticatedAccountResponse extends Account {
+  csrf_token: string;
 }

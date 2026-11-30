@@ -64,12 +64,9 @@ describe('AccountApi HTTP contract', () => {
     expect(received).toEqual(response);
   });
 
-  it('posts login credentials and preserves JWT response fields', () => {
+  it('posts login credentials and returns account data without a token', () => {
     const body = { username: 'ava', password: 'secret' };
-    const response = {
-      uuid: 'user-1', username: 'ava', access_token: 'signed-token',
-      token_type: 'bearer', expires_at: '2026-10-18T12:15:00Z',
-    };
+    const response = { uuid: 'user-1', username: 'ava' };
     let received: unknown;
     api.login(body).subscribe((result) => received = result);
 
@@ -81,6 +78,25 @@ describe('AccountApi HTTP contract', () => {
     expect(received).toEqual(response);
   });
 
+  it('restores the account and session-bound CSRF token from /accounts/me', () => {
+    const response = { uuid: 'user-1', username: 'ava', csrf_token: 'csrf-token' };
+    let received: unknown;
+    api.me().subscribe((result) => received = result);
+
+    const request = http.expectOne(`${apiBaseUrl}/accounts/me`);
+    expect(request.request.method).toBe('GET');
+    request.flush(response);
+    expect(received).toEqual(response);
+  });
+
+  it('logs out through the server endpoint', () => {
+    let completed = false;
+    api.logout().subscribe(() => completed = true);
+    const request = http.expectOne(`${apiBaseUrl}/accounts/logout`);
+    expect(request.request.method).toBe('POST');
+    request.flush(null);
+    expect(completed).toBe(true);
+  });
   it('deletes an account with credentials in the DELETE body', () => {
     const body = { email: 'ava@example.com', password: 'secret' };
     let completed = false;

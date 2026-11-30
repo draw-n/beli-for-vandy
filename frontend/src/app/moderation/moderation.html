@@ -1,7 +1,7 @@
 <mat-toolbar>
   <span>Moderation</span>
   <span class="spacer"></span>
-  <button mat-button type="button" (click)="logout()">Sign out</button>
+  <button mat-button type="button" (click)="logout()" [disabled]="loggingOut()">Sign out</button>
 </mat-toolbar>
 
 <main>

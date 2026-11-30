@@ -18,6 +18,8 @@ class ModerationStatus(str, Enum):
     APPROVED = "approved"
     FLAGGED = "flagged"
     REJECTED = "rejected"
+    NEEDS_REVIEW = "needs_review"
+    REVIEWED = "reviewed"
 
 
 class ReviewBase(BaseModel):

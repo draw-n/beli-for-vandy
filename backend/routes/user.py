@@ -1,7 +1,8 @@
 from hashlib import sha256
+from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from pydantic import EmailStr
 
 from controllers.login_rate_limit import AccountCreationLimiter, LoginAttemptLimiter
@@ -11,17 +12,22 @@ from controllers.user import (
     UserAlreadyExistsError,
     UserController,
 )
+import database
 from controllers.auth import (
-    AuthConfigurationError,
     get_current_user,
-    issue_access_token,
-    get_signing_secret,
     require_admin,
+    session_cookie_name,
 )
 from database import db
+from controllers.session import (
+    SessionController,
+    SessionStoreError,
+    csrf_token_for_session,
+)
+from settings import get_settings
 from models.user import (
-    LoginResponse,
     PrivilegeChange,
+    AuthenticatedUserResponse,
     StoredUser,
     UserCreate,
     UserLogin,
@@ -43,6 +49,10 @@ def get_login_attempt_limiter() -> LoginAttemptLimiter:
 
 def get_account_creation_limiter() -> AccountCreationLimiter:
     return AccountCreationLimiter(db.get_collection("account_creation_attempts"))
+
+
+def get_session_controller() -> SessionController:
+    return SessionController(database.sessions_collection)
 
 
 def user_response(user: StoredUser) -> UserResponse:
@@ -137,18 +147,19 @@ async def get_accounts(
 
 @router.post(
     "/login",
-    response_model=LoginResponse,
+    response_model=UserResponse,
     summary="Log in to an account",
     description=(
-        "Verify credentials and issue a signed bearer token valid for 15 minutes. "
-        "Five failed attempts from a client are allowed per 15-minute window."
+        "Verify credentials and set a persistent, HttpOnly session cookie valid "
+        "for seven days. Five failed attempts from a client are allowed per "
+        "15-minute window."
     ),
     responses={
         status.HTTP_401_UNAUTHORIZED: {
             "description": "The supplied account credentials are incorrect."
         },
         status.HTTP_503_SERVICE_UNAVAILABLE: {
-            "description": "Token signing is unavailable because the secret is not configured."
+            "description": "Session persistence is unavailable."
         },
         status.HTTP_429_TOO_MANY_REQUESTS: {
             "description": "Too many failed login attempts from this client."
@@ -158,9 +169,11 @@ async def get_accounts(
 async def login(
     payload: UserLogin,
     request: Request,
+    response: Response,
     controller: Annotated[UserController, Depends(get_user_controller)],
     limiter: Annotated[LoginAttemptLimiter, Depends(get_login_attempt_limiter)],
-) -> LoginResponse:
+    sessions: Annotated[SessionController, Depends(get_session_controller)],
+) -> UserResponse:
     client_host = request.client.host if request.client is not None else "unknown"
     limiter_key = sha256(client_host.encode("utf-8")).hexdigest()
     retry_after = await limiter.retry_after(limiter_key)
@@ -182,23 +195,58 @@ async def login(
     await limiter.clear(limiter_key)
 
     try:
-        secret = get_signing_secret()
-    except AuthConfigurationError as error:
+        session_token, expires_at = await sessions.create_session(
+            user.uuid, user.security_version
+        )
+    except SessionStoreError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Authentication is not configured",
+            detail="Unable to create session",
         ) from error
-
-    access_token, expires_at = issue_access_token(
-        user.uuid,
-        secret,
-        user.security_version,
+    settings = get_settings()
+    response.set_cookie(
+        key=session_cookie_name(),
+        value=session_token,
+        max_age=max(
+            0,
+            int((expires_at - datetime.now(timezone.utc)).total_seconds()),
+        ),
+        expires=expires_at,
+        path="/",
+        secure=settings.session_cookie_secure,
+        httponly=True,
+        samesite="lax",
     )
-    return LoginResponse(
+    return user_response(user)
+
+
+@router.get(
+    "/me",
+    response_model=AuthenticatedUserResponse,
+    summary="Restore the current account",
+    description=(
+        "Return the authenticated account and a CSRF token bound to the current "
+        "session. The response is never cached."
+    ),
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {
+            "description": "The session is missing, invalid, revoked, or expired."
+        },
+    },
+)
+async def get_me(
+    request: Request,
+    user: Annotated[StoredUser, Depends(get_current_user)],
+) -> AuthenticatedUserResponse:
+    token = request.cookies.get(session_cookie_name())
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired session",
+        )
+    return AuthenticatedUserResponse(
         **user_response(user).model_dump(),
-        access_token=access_token,
-        token_type="bearer",
-        expires_at=expires_at,
+        csrf_token=csrf_token_for_session(token),
     )
 
 
@@ -206,22 +254,41 @@ async def login(
     "/logout",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Log out of the current account",
-    description="Immediately revoke all access tokens issued to the authenticated account.",
+    description="Revoke only the authenticated session and clear its cookie.",
     responses={
-        status.HTTP_404_NOT_FOUND: {
-            "description": "The authenticated account no longer exists."
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "The session could not be revoked."
         },
     },
 )
 async def logout(
-    controller: Annotated[UserController, Depends(get_user_controller)],
-    current_user: Annotated[StoredUser, Depends(get_current_user)],
+    request: Request,
+    response: Response,
+    sessions: Annotated[SessionController, Depends(get_session_controller)],
+    _: Annotated[StoredUser, Depends(get_current_user)],
 ) -> None:
-    if not await controller.revoke_access_tokens(current_user.uuid):
+    cookie_name = session_cookie_name()
+    token = request.cookies.get(cookie_name)
+    try:
+        revoked = token is not None and await sessions.revoke_session(token)
+    except SessionStoreError as error:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Account no longer exists",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to revoke session",
+        ) from error
+    if not revoked:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to revoke session",
         )
+    settings = get_settings()
+    response.delete_cookie(
+        key=cookie_name,
+        path="/",
+        secure=settings.session_cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
 
 
 @router.delete(

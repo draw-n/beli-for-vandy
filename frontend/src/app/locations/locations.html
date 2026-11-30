@@ -3,12 +3,13 @@
     <div class="header-top">
       <p class="eyebrow">VANDERBILT DINING</p>
       <div class="header-actions">
-        <button mat-button type="button" (click)="logout()">
+        <button mat-button type="button" (click)="logout()" [disabled]="loggingOut">
           <mat-icon>logout</mat-icon>
-          Logout
+          {{ loggingOut ? 'Logging out...' : 'Logout' }}
         </button>
       </div>
     </div>
+    <p *ngIf="logoutMessage" role="alert">{{ logoutMessage }}</p>
 
     <h1>Find your next meal.</h1>
 

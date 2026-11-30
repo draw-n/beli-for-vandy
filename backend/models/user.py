@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import Enum
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import BaseModel, EmailStr, Field, StringConstraints
 
@@ -78,14 +78,12 @@ class UserResponse(UserBase):
     status: AccountStatus = AccountStatus.ACTIVE
 
 
+class AuthenticatedUserResponse(UserResponse):
+    csrf_token: str
+
+
 class PublicUserResponse(BaseModel):
     uuid: str
     username: str
     first_name: str
     last_name: str
-
-
-class LoginResponse(UserResponse):
-    access_token: str
-    token_type: Literal["bearer"] = "bearer"
-    expires_at: datetime

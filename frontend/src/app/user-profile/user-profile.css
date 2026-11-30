@@ -215,6 +215,20 @@ dd {
 	margin: 0;
 }
 
+.delete-section {
+	margin-top: 32px;
+}
+
+.delete-section form {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+}
+
+.delete-section mat-form-field {
+	width: min(100%, 360px);
+}
+
 @media (max-width: 600px) {
 	.page {
 		padding: 24px 16px 48px;
