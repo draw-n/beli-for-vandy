@@ -17,4 +17,9 @@ h1 { margin: 28px 0 8px; }
 .state mat-icon { width: 48px; height: 48px; font-size: 48px; }
 .state p { color: #666; }
 .error { color: #9b1c1c; }
-@media (max-width: 680px) { .header-top { align-items: flex-start; flex-direction: column; } .header-actions { flex-wrap: wrap; } }
+@media (max-width: 767.98px) { .header-top { align-items: flex-start; flex-direction: column; } .header-actions { flex-wrap: wrap; } }
+@media (max-width: 575.98px) {
+  .page { padding: 24px 16px 48px; }
+  .reviews { padding: 8px 16px; }
+  .pagination { gap: 8px; flex-wrap: wrap; }
+}

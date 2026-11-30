@@ -36,6 +36,15 @@
   min-height: 56px;
 }
 
+.favorite-dish mat-card-content > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.favorite-dish button {
+  flex-shrink: 0;
+}
+
 .favorite-location {
   display: flex;
   align-items: center;
@@ -57,4 +66,10 @@
 
 .error-message {
   color: #b3261e;
+}
+
+@media (max-width: 575.98px) {
+  .page {
+    padding: 24px 16px;
+  }
 }

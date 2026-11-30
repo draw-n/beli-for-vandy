@@ -9,15 +9,17 @@
   align-items: center;
   padding: 24px;
   background-color: #f7f5ef;
+  box-sizing: border-box;
 }
 
 .login-card {
   width: 100%;
-  max-width: 400px;
+  max-width: 480px;
   padding: 40px;
   background-color: white;
   border-radius: 12px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  box-sizing: border-box;
 }
 
 .login-header {
@@ -60,4 +62,14 @@ button {
 .signup-prompt a {
   color: #866d4b;
   font-weight: 600;
+}
+
+@media (max-width: 575.98px) {
+  .login-page {
+    padding: 16px;
+  }
+
+  .login-card {
+    padding: 28px 20px;
+  }
 }

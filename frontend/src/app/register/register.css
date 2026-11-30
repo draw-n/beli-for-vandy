@@ -9,15 +9,17 @@
   align-items: center;
   padding: 24px;
   background-color: #f7f5ef;
+  box-sizing: border-box;
 }
 
 .register-card {
   width: 100%;
-  max-width: 560px;
+  max-width: 640px;
   padding: 40px;
   background-color: white;
   border-radius: 12px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  box-sizing: border-box;
 }
 
 .register-header {
@@ -103,7 +105,11 @@ button {
   color: #866d4b;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 575.98px) {
+  .register-page {
+    padding: 16px;
+  }
+
   .register-card {
     padding: 28px 20px;
   }

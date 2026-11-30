@@ -215,7 +215,7 @@ dd {
 	margin: 0;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 575.98px) {
 	.page {
 		padding: 24px 16px 48px;
 	}
