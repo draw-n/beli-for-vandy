@@ -94,6 +94,7 @@ Mark as Reviewed: Indicate that an administrator has inspected or taken action o
 Image-level actions:
 
 Remove individual images associated with a review.
+Use **Remove images** to select thumbnails, then **Finish removing images** to confirm removal with a reason; cancel to leave them unchanged.
 Allow administrators to inspect images at a larger size before taking action.
 Display a confirmation dialog before removing an image.
 Removing an image should not delete the associated review.

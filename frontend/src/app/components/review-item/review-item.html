@@ -117,18 +117,24 @@
 
   @if (validPhotoIds.length) {
     <div class="review-photos">
-      @for (photoId of validPhotoIds; track $index) {
+      @for (photoId of validPhotoIds; track $index; let index = $index) {
         <button
           type="button"
           class="photo-thumbnail"
-          aria-label="View larger food photo"
-          (click)="openPhoto(photoId)"
+          [class.selected]="selectingPhotos && selectedPhotoIds.includes(photoId)"
+          [attr.aria-label]="selectingPhotos ? 'Select image ' + (index + 1) + ' for removal' : 'View larger food photo'"
+          [attr.aria-pressed]="selectingPhotos ? selectedPhotoIds.includes(photoId) : null"
+          [disabled]="selectingPhotos && busy"
+          (click)="selectingPhotos ? photoSelectionChanged.emit(photoId) : openPhoto(photoId)"
         >
           <img
             [src]="photoUrl(photoId)"
             alt="Food photo attached to review"
             loading="lazy"
           />
+          @if (selectingPhotos && selectedPhotoIds.includes(photoId)) {
+            <mat-icon class="photo-selected-icon" aria-hidden="true">check_circle</mat-icon>
+          }
         </button>
       }
     </div>

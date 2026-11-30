@@ -2,7 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { concatMap, from, map, Observable } from 'rxjs';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -66,6 +66,9 @@ export class ModerationDashboard {
   readonly accounts = signal<AdminUserRecord[]>([]);
   readonly errorMessage = signal('');
   readonly loading = signal(false);
+  readonly selectingReviewId = signal<string | null>(null);
+  readonly selectedPhotoIds = signal<string[]>([]);
+  readonly removingPhotos = signal(false);
   readonly page = signal(1);
   readonly total = signal(0);
   readonly pageSize = signal(5);
@@ -104,6 +107,8 @@ export class ModerationDashboard {
   }
 
   loadReviews(page = this.page()): void {
+    if (this.removingPhotos()) return;
+    this.cancelPhotoSelection();
     this.loading.set(true);
     this.errorMessage.set('');
     this.api.getReviews(
@@ -195,16 +200,62 @@ export class ModerationDashboard {
     });
   }
 
-  removePhoto(review: Review, photoId: string): void {
+  startPhotoSelection(review: Review): void {
+    this.selectingReviewId.set(review.uuid);
+    this.selectedPhotoIds.set([]);
+  }
+
+  cancelPhotoSelection(): void {
+    this.selectingReviewId.set(null);
+    this.selectedPhotoIds.set([]);
+  }
+
+  togglePhotoSelection(photoId: string): void {
+    this.selectedPhotoIds.update((selected) => selected.includes(photoId)
+      ? selected.filter((id) => id !== photoId)
+      : [...selected, photoId]);
+  }
+
+  finishPhotoSelection(review: Review): void {
+    const photoIds = this.selectedPhotoIds();
+    if (!photoIds.length) {
+      this.cancelPhotoSelection();
+      return;
+    }
     this.openActionDialog({
-      title: 'Remove image?',
-      message: 'Remove this image from the review? The review will remain.',
-      confirmLabel: 'Remove image',
+      title: 'Remove selected images?',
+      message: `Remove ${photoIds.length} selected ${photoIds.length === 1 ? 'image' : 'images'} from the review? The review will remain.`,
+      confirmLabel: 'Remove images',
       showReason: true,
       reasonRequired: true,
     }).subscribe((result) => {
       if (!result?.confirmed) return;
-      this.runAction(this.api.removeReviewPhoto(review.uuid, photoId, result.reason));
+      this.errorMessage.set('');
+      this.removingPhotos.set(true);
+      from(photoIds).pipe(
+        concatMap((photoId) => this.api.removeReviewPhoto(review.uuid, photoId, result.reason).pipe(
+          map(() => photoId),
+        )),
+      ).subscribe({
+        next: (photoId) => {
+          this.selectedPhotoIds.update((selected) => selected.filter((id) => id !== photoId));
+          this.reviews.update((reviews) => reviews.map((item) => item.uuid === review.uuid
+            ? { ...item, photoIds: item.photoIds?.filter((id) => id !== photoId) }
+            : item));
+        },
+        error: (error) => {
+          this.removingPhotos.set(false);
+          this.loadAudit();
+          this.handleError(error);
+          this.errorMessage.update((message) =>
+            `${message} Images already removed will remain removed; retry the selected images.`);
+        },
+        complete: () => {
+          this.removingPhotos.set(false);
+          this.loadReviews();
+          this.loadAudit();
+        },
+      });
     });
   }
 

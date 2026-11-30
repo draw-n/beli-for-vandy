@@ -96,6 +96,7 @@
 }
 
 .review-photos .photo-thumbnail {
+  position: relative;
   width: 140px;
   height: 140px;
   max-width: 100%;
@@ -105,6 +106,20 @@
   border-radius: 12px;
   background: transparent;
   cursor: pointer;
+}
+
+.review-photos .photo-thumbnail.selected {
+  outline: 3px solid #b3261e;
+  outline-offset: 2px;
+}
+
+.photo-selected-icon {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  color: #fff;
+  background: #b3261e;
+  border-radius: 50%;
 }
 
 .review-photos .photo-thumbnail img {

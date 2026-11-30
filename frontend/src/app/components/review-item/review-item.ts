@@ -35,8 +35,11 @@ export class ReviewItem implements OnInit {
   @Input() busy = false;
   @Input() moderationView = false;
   @Input() hideHeader = false;
+  @Input() selectingPhotos = false;
+  @Input() selectedPhotoIds: readonly string[] = [];
   @Output() deleteRequested = new EventEmitter<Review>();
   @Output() editRequested = new EventEmitter<Review>();
+  @Output() photoSelectionChanged = new EventEmitter<string>();
   favoriteError = '';
 
   ngOnInit(): void {
