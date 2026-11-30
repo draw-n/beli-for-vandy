@@ -539,6 +539,95 @@ class ModerationController:
         await self.record_audit("unsuspend_account", actor_user_id, "account", user_id, reason)
         return await self._users.find_one({"uuid": user_id}, {"_id": 0})
 
+    async def block_account(
+        self,
+        user_id: str,
+        actor_user_id: str,
+        reason: str,
+    ) -> dict[str, Any]:
+        if not reason.strip():
+            raise InvalidModerationActionError("A reason is required.")
+        if user_id == actor_user_id:
+            raise InvalidModerationActionError("Administrators cannot block their own account.")
+        target = await self._users.find_one({"uuid": user_id})
+        if target is None:
+            raise TargetNotFoundError
+        if target.get("role") == "admin":
+            active_admins = await self._users.count_documents(
+                {"role": "admin", "status": {"$ne": "deleted"}}
+            )
+            if active_admins <= 1:
+                raise InvalidModerationActionError("The last administrator cannot be blocked.")
+        email = str(target.get("email", "")).strip().lower()
+        if not email:
+            raise InvalidModerationActionError("The account does not have an email address.")
+        block = {
+            "uuid": str(uuid4()),
+            "email": email,
+            "domain": None,
+            "username": None,
+            "reason": reason.strip(),
+            "actor_user_id": actor_user_id,
+            "created_at": datetime.now(timezone.utc),
+        }
+        await self._blocks.insert_one(block)
+        await self._users.update_one(
+            {"uuid": user_id, "status": {"$ne": "deleted"}},
+            {
+                "$set": {
+                    "status": "suspended",
+                    "suspension_reason": reason.strip(),
+                    "appeal_notes": "Blocked by an administrator",
+                },
+                "$inc": {"security_version": 1},
+            },
+        )
+        await self.record_audit(
+            "block_account",
+            actor_user_id,
+            "account",
+            user_id,
+            reason.strip(),
+            {"email": email, "account_block_id": block["uuid"]},
+        )
+        return await self._users.find_one({"uuid": user_id}, {"_id": 0}) or {}
+
+    async def unblock_account(
+        self,
+        user_id: str,
+        actor_user_id: str,
+        reason: str,
+    ) -> dict[str, Any]:
+        if not reason.strip():
+            raise InvalidModerationActionError("A reason is required.")
+        target = await self._users.find_one({"uuid": user_id})
+        if target is None:
+            raise TargetNotFoundError
+        email = str(target.get("email", "")).strip().lower()
+        if email:
+            await self._blocks.delete_many({"email": email})
+        await self._users.update_one(
+            {"uuid": user_id, "status": "suspended"},
+            {
+                "$set": {"status": "active"},
+                "$unset": {
+                    "suspended_until": "",
+                    "suspension_reason": "",
+                    "appeal_notes": "",
+                },
+                "$inc": {"security_version": 1},
+            },
+        )
+        await self.record_audit(
+            "unblock_account",
+            actor_user_id,
+            "account",
+            user_id,
+            reason.strip(),
+            {"email": email},
+        )
+        return await self._users.find_one({"uuid": user_id}, {"_id": 0}) or {}
+
     async def create_block(self, payload: AccountBlockCreate, actor_user_id: str) -> dict[str, Any]:
         email = payload.email.strip().lower() if payload.email else None
         domain = payload.domain.strip().lower().lstrip("@") if payload.domain else None

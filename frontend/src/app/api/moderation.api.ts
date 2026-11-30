@@ -56,6 +56,17 @@ export interface ModerationReviewPage {
   items: ModerationReviewResponse[];
 }
 
+export interface AdminUserRecord extends Account {
+  review_count: number;
+}
+
+export interface AdminUserPage {
+  page: number;
+  page_size: number;
+  total: number;
+  items: AdminUserRecord[];
+}
+
 export interface AccountBlock {
   uuid: string;
   email?: string | null;
@@ -129,6 +140,45 @@ export class ModerationApi {
 
   unsuspendAccount(userId: string, reason: string) {
     return this.http.post<Account>(`${this.baseUrl}/moderation/accounts/${encodeURIComponent(userId)}/unsuspend`, { reason });
+  }
+
+  getUsers(
+    page = 1,
+    pageSize = 25,
+    search?: string,
+    role?: 'user' | 'moderator' | 'admin',
+    accountStatus?: 'active' | 'suspended' | 'deleted',
+  ) {
+    let params = new HttpParams().set('page', page).set('page_size', pageSize);
+    if (search) params = params.set('search', search);
+    if (role) params = params.set('role', role);
+    if (accountStatus) params = params.set('account_status', accountStatus);
+    return this.http.get<AdminUserPage>(`${this.baseUrl}/admin/users`, { params });
+  }
+
+  getUser(userId: string) {
+    return this.http.get<AdminUserRecord>(`${this.baseUrl}/admin/users/${encodeURIComponent(userId)}`);
+  }
+
+  changeUserRole(userId: string, role: 'user' | 'moderator' | 'admin', password: string) {
+    return this.http.patch<Account>(
+      `${this.baseUrl}/admin/users/${encodeURIComponent(userId)}/role`,
+      { role, password },
+    );
+  }
+
+  blockUser(userId: string, reason: string) {
+    return this.http.patch<Account>(
+      `${this.baseUrl}/admin/users/${encodeURIComponent(userId)}/block`,
+      { reason },
+    );
+  }
+
+  unblockUser(userId: string, reason: string) {
+    return this.http.patch<Account>(
+      `${this.baseUrl}/admin/users/${encodeURIComponent(userId)}/unblock`,
+      { reason },
+    );
   }
 
   createBlock(block: Omit<AccountBlock, 'uuid' | 'created_at'>) {

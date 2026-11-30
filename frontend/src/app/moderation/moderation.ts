@@ -14,9 +14,11 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTableModule } from '@angular/material/table';
 import { AuthService } from '../auth.service';
-import { AccountApi } from '../api/account.api';
-import { ModerationApi, type AuditRecord } from '../api/moderation.api';
-import type { Account } from '../types/auth';
+import {
+  ModerationApi,
+  type AdminUserRecord,
+  type AuditRecord,
+} from '../api/moderation.api';
 import type { LocationResponse } from '../types/location';
 import type { Review } from '../types/review';
 import { ReviewItem } from '../components/review-item/review-item';
@@ -57,12 +59,11 @@ type ReviewAction = 'hide' | 'restore' | 'mark-reviewed' | 'delete';
 export class ModerationDashboard {
   private readonly api = inject(ModerationApi);
   private readonly auth = inject(AuthService);
-  private readonly accountApi = inject(AccountApi);
   private readonly dialog = inject(MatDialog);
   readonly reviews = signal<ModerationReview[]>([]);
   readonly locations = signal<LocationResponse[]>([]);
   readonly audit = signal<AuditRecord[]>([]);
-  readonly accounts = signal<Account[]>([]);
+  readonly accounts = signal<AdminUserRecord[]>([]);
   readonly errorMessage = signal('');
   readonly loading = signal(false);
   readonly page = signal(1);
@@ -71,6 +72,12 @@ export class ModerationDashboard {
   readonly auditPage = signal(1);
   readonly auditTotal = signal(0);
   readonly auditPageSize = signal(10);
+  readonly accountPage = signal(1);
+  readonly accountTotal = signal(0);
+  readonly accountPageSize = signal(25);
+  accountSearch = '';
+  accountRoleFilter: '' | 'user' | 'moderator' | 'admin' = '';
+  accountStatusFilter: '' | 'active' | 'suspended' | 'deleted' = '';
   visibilityFilter: '' | 'public' | 'hidden' = '';
   locationFilter = '';
   moderationFilter: '' | 'needs_review' | 'reviewed' = '';
@@ -201,6 +208,75 @@ export class ModerationDashboard {
     });
   }
 
+  get accountTotalPages(): number {
+    return Math.max(1, Math.ceil(this.accountTotal() / this.accountPageSize()));
+  }
+
+  applyAccountFilters(): void {
+    this.loadAccounts(1);
+  }
+
+  changeAccountPageSize(pageSize: number): void {
+    this.accountPageSize.set(pageSize);
+    this.applyAccountFilters();
+  }
+
+  goToAccountPage(page: number): void {
+    if (page < 1 || page > this.accountTotalPages || this.loading()) return;
+    this.loadAccounts(page);
+  }
+
+  changeUserRole(account: AdminUserRecord): void {
+    this.openActionDialog({
+      title: `Change role for ${account.username}`,
+      message: `Select the new role. Your password is required for this change.`,
+      confirmLabel: 'Change role',
+      showPassword: true,
+      passwordRequired: true,
+      showRole: true,
+      currentRole: account.role,
+    }).subscribe((result) => {
+      if (!result?.confirmed) return;
+      const nextRole = result.role;
+      this.api.changeUserRole(account.uuid, nextRole, result.password).subscribe({
+        next: () => { this.loadAccounts(); this.loadAudit(); },
+        error: (error) => this.handleError(error),
+      });
+    });
+  }
+
+  blockUser(account: AdminUserRecord): void {
+    this.openActionDialog({
+      title: 'Block account?',
+      message: `Block ${account.email}? The existing account and this email address will be restricted.`,
+      confirmLabel: 'Block account',
+      showReason: true,
+      reasonRequired: true,
+    }).subscribe((result) => {
+      if (!result?.confirmed) return;
+      this.api.blockUser(account.uuid, result.reason).subscribe({
+        next: () => { this.loadAccounts(); this.loadAudit(); },
+        error: (error) => this.handleError(error),
+      });
+    });
+  }
+
+  unblockUser(account: AdminUserRecord): void {
+    this.openActionDialog({
+      title: 'Unblock account?',
+      message: `Restore access for ${account.email}?`,
+      confirmLabel: 'Unblock account',
+      showReason: true,
+      reasonRequired: true,
+    }).subscribe((result) => {
+      if (!result?.confirmed) return;
+      this.api.unblockUser(account.uuid, result.reason).subscribe({
+        next: () => { this.loadAccounts(); this.loadAudit(); },
+        error: (error) => this.handleError(error),
+      });
+    });
+  }
+
   suspend(accountId: string, suspended: boolean): void {
     const action = suspended ? 'suspend' : 'unsuspend';
     this.openActionDialog({
@@ -285,9 +361,21 @@ export class ModerationDashboard {
     });
   }
 
-  private loadAccounts(): void {
-    this.accountApi.getAll().subscribe({
-      next: (accounts) => this.accounts.set(accounts),
+  private loadAccounts(page = this.accountPage()): void {
+    this.loading.set(true);
+    this.api.getUsers(
+      page,
+      this.accountPageSize(),
+      this.accountSearch.trim() || undefined,
+      this.accountRoleFilter || undefined,
+      this.accountStatusFilter || undefined,
+    ).subscribe({
+      next: (response) => {
+        this.accounts.set(response.items);
+        this.accountPage.set(response.page);
+        this.accountTotal.set(response.total);
+        this.loading.set(false);
+      },
       error: (error) => this.handleError(error),
     });
   }

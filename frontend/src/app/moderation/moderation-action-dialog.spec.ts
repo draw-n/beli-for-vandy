@@ -33,7 +33,7 @@ describe('ModerationActionDialog', () => {
     ) as HTMLButtonElement;
     confirm.click();
 
-    expect(close).toHaveBeenCalledWith({ confirmed: true, reason: '' });
+    expect(close).toHaveBeenCalledWith({ confirmed: true, reason: '', password: '', role: 'user' });
   });
 
   it('requires a reason before confirming reasoned actions', () => {

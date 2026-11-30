@@ -235,6 +235,32 @@ async def unsuspend_account(user_id: str, payload: ModerationReason, current_use
         raise _error(error) from error
 
 
+@router.patch("/admin/users/{user_id}/block")
+async def block_admin_user(
+    user_id: str,
+    payload: ModerationReason,
+    current_user: Annotated[StoredUser, Depends(require_admin)],
+    controller: Annotated[ModerationController, Depends(get_moderation_controller)],
+):
+    try:
+        return await controller.block_account(user_id, current_user.uuid, payload.reason)
+    except (TargetNotFoundError, InvalidModerationActionError) as error:
+        raise _error(error) from error
+
+
+@router.patch("/admin/users/{user_id}/unblock")
+async def unblock_admin_user(
+    user_id: str,
+    payload: ModerationReason,
+    current_user: Annotated[StoredUser, Depends(require_admin)],
+    controller: Annotated[ModerationController, Depends(get_moderation_controller)],
+):
+    try:
+        return await controller.unblock_account(user_id, current_user.uuid, payload.reason)
+    except (TargetNotFoundError, InvalidModerationActionError) as error:
+        raise _error(error) from error
+
+
 @router.post("/moderation/account-blocks", status_code=status.HTTP_201_CREATED)
 async def create_account_block(payload: AccountBlockCreate, current_user: Annotated[StoredUser, Depends(require_admin)], controller: Annotated[ModerationController, Depends(get_moderation_controller)]):
     try:

@@ -60,6 +60,11 @@ class PrivilegeChange(BaseModel):
     password: str = Field(min_length=1)
 
 
+class RoleChange(BaseModel):
+    role: Literal["user", "moderator", "admin"]
+    password: str = Field(min_length=1)
+
+
 class UserUpdate(BaseModel):
     username: NonEmptyString | None = None
     first_name: NonEmptyString | None = None

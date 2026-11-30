@@ -3,16 +3,21 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from controllers.moderation import ModerationController
+from controllers.user import UserController
 from main import app
 from routes.moderation import get_moderation_controller
+from routes.user import get_user_controller
 
 
 @pytest.fixture
 def moderation_controller(mock_db):
     controller = ModerationController(mock_db)
+    user_controller = UserController(mock_db, mock_db["account_blocks"])
     app.dependency_overrides[get_moderation_controller] = lambda: controller
+    app.dependency_overrides[get_user_controller] = lambda: user_controller
     yield controller
     app.dependency_overrides.pop(get_moderation_controller, None)
+    app.dependency_overrides.pop(get_user_controller, None)
 
 
 @pytest.mark.asyncio
@@ -358,3 +363,60 @@ async def test_audit_history_resolves_actor_and_review_author(
     assert entry["target_name"] == "Riley Reviewer"
     assert entry["target_username"] == "user-456"
     assert entry["affected_user_id"] == "user-456"
+
+
+@pytest.mark.asyncio
+async def test_admin_user_table_search_pagination_and_block(
+    client, mock_db, moderation_controller
+):
+    await mock_db["users"].update_one(
+        {"uuid": "user-123"},
+        {
+            "$set": {
+                "role": "admin",
+                "first_name": "Morgan",
+                "last_name": "Admin",
+                "email": "morgan@vanderbilt.edu",
+            }
+        },
+    )
+    await mock_db["users"].insert_one(
+        {
+            "uuid": "user-456",
+            "username": "blocked.user",
+            "first_name": "Blocked",
+            "last_name": "User",
+            "email": "blocked@vanderbilt.edu",
+            "role": "user",
+            "status": "active",
+            "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+            "password_hash": "unused",
+        }
+    )
+    await mock_db["reviews"].insert_many([
+        {"uuid": "review-a", "user_id": "user-456"},
+        {"uuid": "review-b", "user_id": "user-456"},
+    ])
+
+    users = await client.get("/admin/users?page=1&page_size=5")
+    searched = await client.get(
+        "/admin/users?page=1&page_size=5&search=blocked&role=user&account_status=active"
+    )
+    blocked = await client.patch(
+        "/admin/users/user-456/block",
+        json={"reason": "Repeated abuse"},
+    )
+    unblocked = await client.patch(
+        "/admin/users/user-456/unblock",
+        json={"reason": "Appeal accepted"},
+    )
+
+    assert users.status_code == 200
+    assert users.json()["total"] >= 1
+    assert searched.status_code == 200
+    assert searched.json()["total"] == 1
+    assert searched.json()["items"][0]["review_count"] == 2
+    assert blocked.status_code == 200
+    assert blocked.json()["status"] == "suspended"
+    assert unblocked.status_code == 200
+    assert unblocked.json()["status"] == "active"
