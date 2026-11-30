@@ -189,10 +189,6 @@
           } @else {
             <div class="account-table-wrapper">
               <table mat-table [dataSource]="accounts()" class="account-table">
-                <ng-container matColumnDef="uuid">
-                  <th mat-header-cell *matHeaderCellDef>User ID</th>
-                  <td mat-cell *matCellDef="let account">{{ account.uuid }}</td>
-                </ng-container>
                 <ng-container matColumnDef="name">
                   <th mat-header-cell *matHeaderCellDef>Full name</th>
                   <td mat-cell *matCellDef="let account">{{ account.first_name }} {{ account.last_name }}</td>
@@ -237,8 +233,8 @@
                   </td>
                 </ng-container>
 
-                <tr mat-header-row *matHeaderRowDef="['uuid', 'name', 'username', 'email', 'role', 'review_count', 'status', 'created_at', 'actions']"></tr>
-                <tr mat-row *matRowDef="let row; columns: ['uuid', 'name', 'username', 'email', 'role', 'review_count', 'status', 'created_at', 'actions']"></tr>
+                <tr mat-header-row *matHeaderRowDef="['name', 'username', 'email', 'role', 'review_count', 'status', 'created_at', 'actions']"></tr>
+                <tr mat-row *matRowDef="let row; columns: ['name', 'username', 'email', 'role', 'review_count', 'status', 'created_at', 'actions']"></tr>
               </table>
             </div>
           }
