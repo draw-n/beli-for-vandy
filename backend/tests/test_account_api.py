@@ -1,27 +1,26 @@
-import unittest
-from datetime import datetime, timedelta, timezone
 import os
-from unittest.mock import patch
+import unittest
+from datetime import datetime, timezone
 
-import jwt
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
+from mongomock_motor import AsyncMongoMockClient
+from pymongo.errors import PyMongoError
 
 import database
-from controllers.auth import get_current_user, get_current_user_id, issue_access_token
+from controllers.auth import get_current_user, get_current_user_id
 from controllers.login_rate_limit import ACCOUNT_CREATION_LIMIT, LOGIN_ATTEMPT_LIMIT
+from controllers.session import SessionController
 from routes.user import (
     get_account_creation_limiter,
     get_login_attempt_limiter,
+    get_session_controller,
     get_user_controller,
     router,
 )
 from controllers.user import InvalidCredentialsError, UserAlreadyExistsError
 from models.user import AccountStatus, StoredUser, UserCreate, UserRole, UserType
-from settings import Settings, get_settings
-
-
-TEST_TOKEN_SECRET = "test-only-signing-secret-with-sufficient-entropy"
+from settings import get_settings
 
 
 class FakeUserController:
@@ -71,15 +70,6 @@ class FakeUserController:
         if email != "person@example.com" or password != "abc":
             raise InvalidCredentialsError
         self.deleted_credentials = (email, password)
-
-    async def revoke_access_tokens(self, user_uuid: str) -> bool:
-        for index, user in enumerate(self.users):
-            if user.uuid == user_uuid:
-                self.users[index] = user.model_copy(
-                    update={"security_version": user.security_version + 1}
-                )
-                return True
-        return False
 
     async def authenticate_user(self, username: str, password: str) -> StoredUser:
         if username != "commodore" or password != "abc":
@@ -139,8 +129,10 @@ class FakeAccountCreationLimiter:
 
 class AccountApiTestCase(unittest.TestCase):
     def setUp(self) -> None:
-        self.original_token_secret = os.environ.get("AUTH_TOKEN_SECRET")
-        os.environ["AUTH_TOKEN_SECRET"] = TEST_TOKEN_SECRET
+        self.original_app_environment = os.environ.get("APP_ENVIRONMENT")
+        self.original_cookie_secure = os.environ.get("SESSION_COOKIE_SECURE")
+        os.environ["APP_ENVIRONMENT"] = "development"
+        os.environ["SESSION_COOKIE_SECURE"] = "false"
         get_settings.cache_clear()
         app = FastAPI()
         app.include_router(router)
@@ -148,6 +140,8 @@ class AccountApiTestCase(unittest.TestCase):
         self.controller = FakeUserController()
         self.login_attempt_limiter = FakeLoginAttemptLimiter()
         self.account_creation_limiter = FakeAccountCreationLimiter()
+        self.sessions_collection = AsyncMongoMockClient()["account-api"]["sessions"]
+        self.session_controller = SessionController(self.sessions_collection)
         app.dependency_overrides[get_user_controller] = lambda: self.controller
         app.dependency_overrides[get_account_creation_limiter] = (
             lambda: self.account_creation_limiter
@@ -155,17 +149,27 @@ class AccountApiTestCase(unittest.TestCase):
         app.dependency_overrides[get_login_attempt_limiter] = (
             lambda: self.login_attempt_limiter
         )
+        app.dependency_overrides[get_session_controller] = (
+            lambda: self.session_controller
+        )
         app.dependency_overrides[get_current_user] = lambda: self.controller.users[0]
         self.original_users_collection = database.users_collection
+        self.original_sessions_collection = database.sessions_collection
         database.users_collection = self.controller  # type: ignore[assignment]
+        database.sessions_collection = self.sessions_collection
         self.client = TestClient(app)
 
     def tearDown(self) -> None:
-        if self.original_token_secret is None:
-            os.environ.pop("AUTH_TOKEN_SECRET", None)
+        if self.original_app_environment is None:
+            os.environ.pop("APP_ENVIRONMENT", None)
         else:
-            os.environ["AUTH_TOKEN_SECRET"] = self.original_token_secret
+            os.environ["APP_ENVIRONMENT"] = self.original_app_environment
+        if self.original_cookie_secure is None:
+            os.environ.pop("SESSION_COOKIE_SECURE", None)
+        else:
+            os.environ["SESSION_COOKIE_SECURE"] = self.original_cookie_secure
         database.users_collection = self.original_users_collection
+        database.sessions_collection = self.original_sessions_collection
         get_settings.cache_clear()
 
     @staticmethod
@@ -384,32 +388,81 @@ class AccountApiTestCase(unittest.TestCase):
             self.assertIn(field, response.json())
         self.assertEqual(response.json()["role"], UserRole.ADMIN.value)
         self.assertEqual(response.json()["status"], AccountStatus.ACTIVE.value)
-        self.assertEqual(response.json()["token_type"], "bearer")
+        self.assertNotIn("access_token", response.json())
+        self.assertNotIn("token_type", response.json())
+        self.assertNotIn("expires_at", response.json())
+        self.assertIn("beli_session=", response.headers["set-cookie"])
+        self.assertIn("httponly", response.headers["set-cookie"].lower())
+        self.assertIn("samesite=lax", response.headers["set-cookie"].lower())
 
-        claims = jwt.decode(
-            response.json()["access_token"],
-            TEST_TOKEN_SECRET,
-            algorithms=["HS256"],
-        )
-        self.assertEqual(claims["sub"], "d08f600f-d60e-49b1-b762-f05f42935796")
-        self.assertIn("iat", claims)
-        self.assertIn("exp", claims)
-        self.assertEqual(claims["security_version"], 0)
-        self.assertEqual(claims["exp"] - claims["iat"], 15 * 60)
-        self.assertEqual(
-            int(datetime.fromisoformat(response.json()["expires_at"]).timestamp()),
-            claims["exp"],
-        )
-
-        authenticated = self.client.get(
-            "/test-auth",
-            headers={"Authorization": f"Bearer {response.json()['access_token']}"},
-        )
+        authenticated = self.client.get("/test-auth")
         self.assertEqual(authenticated.status_code, 200)
         self.assertEqual(
             authenticated.json(),
             {"user_id": "d08f600f-d60e-49b1-b762-f05f42935796"},
         )
+
+    def test_production_login_sets_host_only_secure_cookie(self) -> None:
+        os.environ["APP_ENVIRONMENT"] = "production"
+        os.environ["SESSION_COOKIE_SECURE"] = "true"
+        get_settings.cache_clear()
+
+        response = self.client.post(
+            "/accounts/login",
+            json={"username": "commodore", "password": "abc"},
+        )
+
+        cookie = response.headers["set-cookie"]
+        self.assertIn("__Host-beli_session=", cookie)
+        self.assertIn("secure", cookie.lower())
+        self.assertIn("httponly", cookie.lower())
+        self.assertIn("samesite=lax", cookie.lower())
+        self.assertIn("path=/", cookie.lower())
+        self.assertNotIn("domain=", cookie.lower())
+        self.assertNotIn("access_token", response.json())
+
+    def test_failed_login_preserves_existing_session(self) -> None:
+        self.client.app.dependency_overrides.pop(get_current_user, None)
+        successful_login = self.client.post(
+            "/accounts/login",
+            json={"username": "commodore", "password": "abc"},
+        )
+        self.assertEqual(successful_login.status_code, 200)
+        session_cookie = successful_login.cookies.get("beli_session")
+        initial_count = self.sessions_collection.delegate.count_documents({})
+
+        failed_login = self.client.post(
+            "/accounts/login",
+            json={"username": "commodore", "password": "wrong"},
+        )
+        still_authenticated = self.client.get("/test-auth")
+
+        self.assertEqual(failed_login.status_code, 401)
+        self.assertEqual(
+            self.sessions_collection.delegate.count_documents({}),
+            initial_count,
+        )
+        self.assertEqual(still_authenticated.status_code, 200)
+        self.assertEqual(
+            self.client.cookies.get("beli_session"),
+            session_cookie,
+        )
+
+    def test_login_fails_when_session_persistence_is_unavailable(self) -> None:
+        class FailingSessionCollection:
+            async def insert_one(self, _: dict[str, object]) -> None:
+                raise PyMongoError("database unavailable")
+
+        self.client.app.dependency_overrides[get_session_controller] = (
+            lambda: SessionController(FailingSessionCollection())
+        )
+        response = self.client.post(
+            "/accounts/login",
+            json={"username": "commodore", "password": "abc"},
+        )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("set-cookie", response.headers)
 
     def test_logout_revokes_existing_token(self) -> None:
         self.client.app.dependency_overrides.pop(get_current_user, None)
@@ -417,12 +470,14 @@ class AccountApiTestCase(unittest.TestCase):
             "/accounts/login",
             json={"username": "commodore", "password": "abc"},
         )
-        token = login.json()["access_token"]
-        headers = {"Authorization": f"Bearer {token}"}
+        session_cookie = login.cookies.get("beli_session")
+        self.assertIsNotNone(session_cookie)
 
-        before_logout = self.client.get("/test-auth", headers=headers)
-        logout = self.client.post("/accounts/logout", headers=headers)
-        after_logout = self.client.get("/test-auth", headers=headers)
+        before_logout = self.client.get("/test-auth")
+        logout = self.client.post("/accounts/logout")
+        after_logout = self.client.get(
+            "/test-auth", headers={"Cookie": f"beli_session={session_cookie}"}
+        )
 
         self.assertEqual(before_logout.status_code, 200)
         self.assertEqual(logout.status_code, 204)
@@ -479,121 +534,16 @@ class AccountApiTestCase(unittest.TestCase):
             with self.subTest(payload=payload):
                 self.assertEqual(self.client.post("/accounts/login", json=payload).status_code, 422)
 
-    def test_authentication_rejects_expired_tokens(self) -> None:
-        expired = jwt.encode(
-            {
-                "sub": "user-123",
-                "iat": int(datetime.now(timezone.utc).timestamp()) - 120,
-                "exp": int(datetime.now(timezone.utc).timestamp()) - 60,
-            },
-            TEST_TOKEN_SECRET,
-            algorithm="HS256",
-        )
-
-        response = self.client.get(
-            "/test-auth", headers={"Authorization": f"Bearer {expired}"}
-        )
-
-        self.assertEqual(response.status_code, 401)
-
-    def test_jwt_expiration_boundary_is_valid_before_and_invalid_at_or_after(self) -> None:
-        expires_at = datetime(2026, 10, 18, 12, 0, tzinfo=timezone.utc)
-        token = jwt.encode(
-            {
-                "sub": self.controller.users[0].uuid,
-                "iat": int((expires_at - timedelta(minutes=1)).timestamp()),
-                "exp": int(expires_at.timestamp()),
-            },
-            TEST_TOKEN_SECRET,
-            algorithm="HS256",
-        )
-
-        class FrozenDateTime(datetime):
-            current = expires_at
-
-            @classmethod
-            def now(cls, tz=None):
-                return cls.current if tz else cls.current.replace(tzinfo=None)
-
-        results = []
-        for offset in (-1, 0, 1):
-            FrozenDateTime.current = expires_at + timedelta(seconds=offset)
-            with patch("jwt.api_jwt.datetime", FrozenDateTime):
-                results.append(
-                    self.client.get(
-                        "/test-auth", headers={"Authorization": f"Bearer {token}"}
-                    ).status_code
-                )
-
-        self.assertEqual(results, [200, 401, 401])
-
-    def test_authentication_rejects_tampered_tokens(self) -> None:
-        login = self.client.post(
-            "/accounts/login",
-            json={"username": "commodore", "password": "abc"},
-        )
-        header, payload, signature = login.json()["access_token"].split(".")
-        replacement = "A" if signature[0] != "A" else "B"
-        tampered = f"{header}.{payload}.{replacement}{signature[1:]}"
-
-        response = self.client.get(
-            "/test-auth", headers={"Authorization": f"Bearer {tampered}"}
-        )
-
-        self.assertEqual(response.status_code, 401)
-
-    def test_authentication_rejects_missing_bearer_tokens_and_mock_cookie(self) -> None:
+    def test_authentication_rejects_missing_session_mock_cookie_and_bearer(self) -> None:
+        self.client.app.dependency_overrides.pop(get_current_user, None)
         self.client.cookies.set("mockAuth", "d08f600f-d60e-49b1-b762-f05f42935796")
         response = self.client.get("/test-auth")
-
         self.assertEqual(response.status_code, 401)
-        self.assertEqual(response.headers["www-authenticate"], "Bearer")
-
-    def test_login_fails_safely_when_signing_secret_is_missing(self) -> None:
-        from controllers import auth
-
-        with patch.object(
-            auth,
-            "get_settings",
-            return_value=Settings(auth_token_secret=None, _env_file=None),
-        ):
-            response = self.client.post(
-                "/accounts/login",
-                json={"username": "commodore", "password": "abc"},
-            )
-
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json(), {"detail": "Authentication is not configured"})
-
-    def test_authentication_rejects_stale_security_version(self) -> None:
-        # Remove the blanket override so the real get_current_user runs.
-        self.client.app.dependency_overrides.pop(get_current_user, None)
-
-        token, _ = issue_access_token(
-            "d08f600f-d60e-49b1-b762-f05f42935796",
-            TEST_TOKEN_SECRET,
-            security_version=0,
+        self.client.cookies.clear()
+        response = self.client.get(
+            "/test-auth", headers={"Authorization": "Bearer legacy-token"}
         )
-
-        # Token is accepted while security_version matches the stored value.
-        self.assertEqual(
-            self.client.get(
-                "/accounts", headers={"Authorization": f"Bearer {token}"}
-            ).status_code,
-            200,
-        )
-
-        # Simulate a security event that increments security_version (e.g. suspension).
-        old = self.controller.users[0].model_dump()
-        self.controller.users[0] = StoredUser(**{**old, "security_version": 1})
-
-        # The same token is now rejected because its security_version is stale.
-        self.assertEqual(
-            self.client.get(
-                "/accounts", headers={"Authorization": f"Bearer {token}"}
-            ).status_code,
-            401,
-        )
+        self.assertEqual(response.status_code, 401)
 
 
 if __name__ == "__main__":

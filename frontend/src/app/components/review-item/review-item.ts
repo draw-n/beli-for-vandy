@@ -46,13 +46,7 @@ export class ReviewItem implements OnInit {
   }
 
   get canFavoriteDishes(): boolean {
-    if (typeof sessionStorage === 'undefined' || !sessionStorage.getItem('accessToken')) return false;
-    try {
-      const account = JSON.parse(sessionStorage.getItem('currentAccount') ?? 'null');
-      return typeof account?.uuid === 'string' && account.uuid.length > 0;
-    } catch {
-      return false;
-    }
+    return this.auth.isAuthenticated && Boolean(this.auth.account()?.uuid);
   }
   reportMessage = '';
 

@@ -1,20 +1,18 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from io import BytesIO
 
-import jwt
 from PIL import Image
 import pytest
 import pytest_asyncio
 
 import database
-from controllers.auth import issue_access_token
+from auth_helpers import session_cookie_headers, session_headers_for_token
 from main import app
 from routes.photo import get_photo_bucket
 from settings import get_settings
 from gridfs.errors import NoFile
 
 
-TEST_SECRET = "photo-route-tests-secret-with-sufficient-entropy"
 OWNER_UUID = "owner-uuid"
 OTHER_UUID = "other-uuid"
 
@@ -62,7 +60,6 @@ class FakeGridFSBucket:
 @pytest_asyncio.fixture
 async def photo_api(client, monkeypatch):
     bucket = FakeGridFSBucket()
-    monkeypatch.setenv("AUTH_TOKEN_SECRET", TEST_SECRET)
     get_settings.cache_clear()
     app.dependency_overrides[get_photo_bucket] = lambda: bucket
     try:
@@ -70,11 +67,6 @@ async def photo_api(client, monkeypatch):
     finally:
         app.dependency_overrides.pop(get_photo_bucket, None)
         get_settings.cache_clear()
-
-
-def bearer_token(user_id: str = OWNER_UUID) -> str:
-    token, _ = issue_access_token(user_id, TEST_SECRET)
-    return token
 
 
 def review_payload(photo_ids, user_id: str = OWNER_UUID):
@@ -94,7 +86,7 @@ def review_payload(photo_ids, user_id: str = OWNER_UUID):
 async def upload_owned_photo(client, user_id: str = OWNER_UUID) -> str:
     response = await client.post(
         "/photos/",
-        headers={"Authorization": f"Bearer {bearer_token(user_id)}"},
+        headers=session_cookie_headers(user_id),
         files={"file": ("food.jpg", image_bytes())},
     )
     assert response.status_code == 201
@@ -109,7 +101,7 @@ async def test_authenticated_upload_stores_owner_and_pending_metadata(
     client, bucket = photo_api
     response = await client.post(
         "/photos/",
-        headers={"Authorization": f"Bearer {bearer_token()}"},
+        headers=session_cookie_headers(),
         files={"file": ("food.bin", image_bytes(image_format), "text/plain")},
     )
 
@@ -126,9 +118,9 @@ async def test_authenticated_upload_stores_owner_and_pending_metadata(
     "authorization",
     [
         None,
-        "Bearer not-a-token",
-        f"Bearer {jwt.encode({'sub': OWNER_UUID, 'exp': datetime.now(timezone.utc) - timedelta(minutes=1)}, TEST_SECRET, algorithm='HS256')}",
-        f"Bearer {bearer_token()[:-1]}x",
+        "not-a-token",
+        "expired-session-token",
+        "tampered-session-token",
     ],
     ids=["missing", "invalid", "expired", "tampered"],
 )
@@ -137,7 +129,11 @@ async def test_upload_rejects_missing_invalid_expired_and_tampered_tokens(
     photo_api, authorization
 ):
     client, _ = photo_api
-    headers = {"Authorization": authorization} if authorization else {}
+    headers = (
+        session_headers_for_token(authorization)
+        if authorization
+        else {}
+    )
     response = await client.post(
         "/photos/", headers=headers, files={"file": ("food.jpg", image_bytes())}
     )
@@ -148,7 +144,7 @@ async def test_upload_rejects_missing_invalid_expired_and_tampered_tokens(
 @pytest.mark.asyncio
 async def test_upload_rejects_invalid_and_oversized_images(photo_api):
     client, _ = photo_api
-    headers = {"Authorization": f"Bearer {bearer_token()}"}
+    headers = session_cookie_headers()
 
     invalid = await client.post(
         "/photos/", headers=headers, files={"file": ("food.jpg", b"invalid")}
@@ -168,7 +164,7 @@ async def test_pending_photo_is_not_publicly_retrievable(photo_api):
     client, _ = photo_api
     upload = await client.post(
         "/photos/",
-        headers={"Authorization": f"Bearer {bearer_token()}"},
+        headers=session_cookie_headers(),
         files={"file": ("food.jpg", image_bytes())},
     )
 
@@ -181,7 +177,7 @@ async def test_photo_is_retrievable_when_saved_review_matches_owner(photo_api):
     client, bucket = photo_api
     upload = await client.post(
         "/photos/",
-        headers={"Authorization": f"Bearer {bearer_token()}"},
+        headers=session_cookie_headers(),
         files={"file": ("food.jpg", image_bytes())},
     )
     photo_id = upload.json()["uuid"]
@@ -203,7 +199,7 @@ async def test_photo_is_hidden_when_review_author_does_not_match_owner(photo_api
     client, _ = photo_api
     upload = await client.post(
         "/photos/",
-        headers={"Authorization": f"Bearer {bearer_token()}"},
+        headers=session_cookie_headers(),
         files={"file": ("food.jpg", image_bytes())},
     )
     photo_id = upload.json()["uuid"]
@@ -226,8 +222,8 @@ async def test_missing_photo_returns_404(photo_api):
     "authorization",
     [
         None,
-        "Bearer invalid-token",
-        f"Bearer {jwt.encode({'sub': OWNER_UUID, 'iat': int(datetime.now(timezone.utc).timestamp()) - 120, 'exp': int((datetime.now(timezone.utc) - timedelta(minutes=1)).timestamp())}, TEST_SECRET, algorithm='HS256')}",
+        "invalid-session-token",
+        "expired-session-token",
     ],
     ids=["missing", "invalid", "expired"],
 )
@@ -235,7 +231,11 @@ async def test_missing_photo_returns_404(photo_api):
 async def test_photo_review_creation_requires_valid_token(photo_api, authorization):
     client, _ = photo_api
     photo_id = await upload_owned_photo(client)
-    headers = {"Authorization": authorization} if authorization else {}
+    headers = (
+        session_headers_for_token(authorization)
+        if authorization
+        else {}
+    )
 
     response = await client.post(
         "/reviews/", headers=headers, json=review_payload([photo_id])
@@ -251,7 +251,7 @@ async def test_photo_review_creation_requires_authenticated_review_owner(photo_a
 
     response = await client.post(
         "/reviews/",
-        headers={"Authorization": f"Bearer {bearer_token(OTHER_UUID)}"},
+        headers=session_cookie_headers(OTHER_UUID),
         json=review_payload([photo_id]),
     )
 
@@ -261,7 +261,7 @@ async def test_photo_review_creation_requires_authenticated_review_owner(photo_a
 @pytest.mark.asyncio
 async def test_review_rejects_duplicate_and_more_than_three_photo_ids(photo_api):
     client, _ = photo_api
-    headers = {"Authorization": f"Bearer {bearer_token()}"}
+    headers = session_cookie_headers()
 
     duplicate = await client.post(
         "/reviews/", headers=headers, json=review_payload(["same", "same"])
@@ -282,7 +282,7 @@ async def test_review_accepts_each_supported_photo_count(photo_api, photo_count)
 
     response = await client.post(
         "/reviews/",
-        headers={"Authorization": f"Bearer {bearer_token()}"},
+        headers=session_cookie_headers(),
         json=review_payload(photo_ids),
     )
 
@@ -294,7 +294,7 @@ async def test_review_accepts_each_supported_photo_count(photo_api, photo_count)
 async def test_review_rejects_missing_or_other_users_photo(photo_api):
     client, _ = photo_api
     other_users_photo_id = await upload_owned_photo(client, OTHER_UUID)
-    headers = {"Authorization": f"Bearer {bearer_token()}"}
+    headers = session_cookie_headers()
 
     missing = await client.post(
         "/reviews/", headers=headers, json=review_payload(["missing-photo"])
@@ -313,7 +313,7 @@ async def test_review_rejects_missing_or_other_users_photo(photo_api):
 async def test_photo_can_only_be_attached_to_one_review(photo_api):
     client, _ = photo_api
     photo_id = await upload_owned_photo(client)
-    headers = {"Authorization": f"Bearer {bearer_token()}"}
+    headers = session_cookie_headers()
     first = await client.post(
         "/reviews/", headers=headers, json=review_payload([photo_id])
     )
@@ -331,19 +331,19 @@ async def test_text_update_without_photo_ids_preserves_photo_and_public_access(p
     photo_id = await upload_owned_photo(client)
     created = await client.post(
         "/reviews/",
-        headers={"Authorization": f"Bearer {bearer_token()}"},
+        headers=session_cookie_headers(),
         json=review_payload([photo_id]),
     )
     review_id = created.json()["uuid"]
 
     updated = await client.put(
         f"/reviews/{review_id}",
-        headers={"Authorization": f"Bearer {bearer_token(OWNER_UUID)}"},
+        headers=session_cookie_headers(OWNER_UUID),
         json={"note": "Edited without replacing photos"},
     )
     retained = await client.put(
         f"/reviews/{review_id}",
-        headers={"Authorization": f"Bearer {bearer_token()}"},
+        headers=session_cookie_headers(),
         json={"photo_ids": [photo_id]},
     )
     retrieved_photo = await client.get(f"/photos/{photo_id}")
@@ -362,12 +362,14 @@ async def test_photo_list_update_requires_auth_even_when_clearing(photo_api, pho
     photo_id = await upload_owned_photo(client)
     created = await client.post(
         "/reviews/",
-        headers={"Authorization": f"Bearer {bearer_token()}"},
+        headers=session_cookie_headers(),
         json=review_payload([photo_id]),
     )
 
     response = await client.put(
-        f"/reviews/{created.json()['uuid']}", json={"photo_ids": photo_ids}
+        f"/reviews/{created.json()['uuid']}",
+        headers={"Cookie": ""},
+        json={"photo_ids": photo_ids},
     )
     still_public = await client.get(f"/photos/{photo_id}")
 
@@ -382,13 +384,13 @@ async def test_owner_can_explicitly_clear_photo_list(photo_api, photo_ids):
     photo_id = await upload_owned_photo(client)
     created = await client.post(
         "/reviews/",
-        headers={"Authorization": f"Bearer {bearer_token()}"},
+        headers=session_cookie_headers(),
         json=review_payload([photo_id]),
     )
 
     response = await client.put(
         f"/reviews/{created.json()['uuid']}",
-        headers={"Authorization": f"Bearer {bearer_token()}"},
+        headers=session_cookie_headers(),
         json={"photo_ids": photo_ids},
     )
     photo_response = await client.get(f"/photos/{photo_id}")
@@ -406,13 +408,13 @@ async def test_deleting_review_starts_photo_grace_period(photo_api):
     photo_id = await upload_owned_photo(client)
     created = await client.post(
         "/reviews/",
-        headers={"Authorization": f"Bearer {bearer_token()}"},
+        headers=session_cookie_headers(),
         json=review_payload([photo_id]),
     )
 
     deleted = await client.delete(
         f"/reviews/{created.json()['uuid']}",
-        headers={"Authorization": f"Bearer {bearer_token(OWNER_UUID)}"},
+        headers=session_cookie_headers(OWNER_UUID),
     )
 
     assert deleted.status_code == 200
@@ -433,7 +435,7 @@ async def test_failed_photo_claim_releases_claims_acquired_earlier(photo_api):
 
     response = await client.post(
         "/reviews/",
-        headers={"Authorization": f"Bearer {bearer_token()}"},
+        headers=session_cookie_headers(),
         json=review_payload([first, second]),
     )
 
@@ -448,13 +450,13 @@ async def test_other_user_cannot_modify_review_photo_references(photo_api):
     photo_id = await upload_owned_photo(client)
     created = await client.post(
         "/reviews/",
-        headers={"Authorization": f"Bearer {bearer_token()}"},
+        headers=session_cookie_headers(),
         json=review_payload([photo_id]),
     )
 
     response = await client.put(
         f"/reviews/{created.json()['uuid']}",
-        headers={"Authorization": f"Bearer {bearer_token(OTHER_UUID)}"},
+        headers=session_cookie_headers(OTHER_UUID),
         json={"photo_ids": []},
     )
 

@@ -7,6 +7,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 
 import { FriendsComponent } from './friends';
+import { AuthService } from '../auth.service';
+import { authenticate } from '../testing/auth-test-helpers';
 
 describe('FriendsComponent', () => {
   let component: FriendsComponent;
@@ -50,13 +52,12 @@ describe('FriendsComponent', () => {
   };
 
   beforeEach(async () => {
-    sessionStorage.setItem('currentAccount', JSON.stringify(currentAccount));
-
     await TestBed.configureTestingModule({
       imports: [FriendsComponent],
 
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     }).compileComponents();
+    authenticate(TestBed.inject(AuthService), currentAccount);
 
     httpMock = TestBed.inject(HttpTestingController);
 
@@ -71,7 +72,6 @@ describe('FriendsComponent', () => {
   afterEach(() => {
     httpMock.verify();
 
-    sessionStorage.clear();
   });
 
   // ---------------------------------------------------------------

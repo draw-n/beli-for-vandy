@@ -74,17 +74,17 @@ This connects creation to the existing read flow; editing/deleting reviews has n
 Reviews matching the signed-in account show a vertical three-dot menu with **Edit review**.
 Editing reuses the form and calls `PUT /reviews/{review_id}` with `rating`, `note`,
 `meal_type`, and `updated_at`; author, location, creation time, and photo IDs are preserved.
-The list and average refresh after saving. Ownership is checked in the UI only;
-the existing backend does not authenticate review updates. The profile still displays
-account details only, without a review list.
+The list and average refresh after saving. The UI limits editing to the review
+owner; the backend independently enforces review ownership and active-session
+authorization. The profile still displays account details only, without a review list.
 
 ### Reusing review items
 
 `ReviewItem` (`app-review-item`) renders an individual review and its optional edit
 menu. Pass a typed `Review` through `[review]`, an ownership decision through
 `[canEdit]` (defaults to false), and handle `(editRequested)` in the containing page.
-The component has no route, session-storage, dialog, or HTTP dependencies; the page
-owns fetching, authentication context, editing, and refreshing. Its styles are
+The component has no route, dialog, or HTTP dependencies; the page owns fetching,
+authentication context, editing, and refreshing. Its styles are
 encapsulated, so the same item can be used in a future profile review list.
 
 ```html
@@ -103,9 +103,18 @@ an error for retry. The `busy` input disables menu actions while deletion is pen
 
 ## Moderation experience
 
-Signed-in accounts use the bearer token returned by `POST /accounts/login`. The
-HTTP interceptor adds that token to API requests and clears the local session when
-the API returns `401`. Moderator and administrator routes are protected by Angular
+The browser authenticates with the HttpOnly session cookie set by
+`POST /accounts/login`; the cookie is never readable by JavaScript and no
+credential or account snapshot is stored in browser storage. At application
+startup, Angular restores account state and obtains a session-bound CSRF token
+from `GET /accounts/me`. The HTTP interceptor sends cookies and the appropriate
+CSRF header only to the configured API origin. A failed session restore leaves
+the app unauthenticated and reports the connection failure; a `401` from a
+protected API request clears the in-memory state and redirects to sign-in.
+Logout calls `POST /accounts/logout` and clears local state only after the
+server confirms revocation. Other tabs receive a notification and revalidate
+through `/accounts/me`; the notification itself is never treated as proof of
+authentication. Moderator and administrator routes are protected by Angular
 guards for usability; FastAPI remains the authorization boundary and returns
 `403` for insufficient privileges.
 

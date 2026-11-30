@@ -49,7 +49,10 @@ describe('Register', () => {
     expect(component.createMessage).toBe('Account created for commodore.');
     expect(component.creating).toBe(false);
     expect(component.createRequest.username).toBe('');
-    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/locations']);
+    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(
+      ['/login'],
+      { queryParams: { reason: 'account-created' } },
+    );
   });
 
   it('shows an API error when account creation fails', () => {
@@ -63,17 +66,8 @@ describe('Register', () => {
     expect(component.creating).toBe(false);
   });
 
-  it('deletes an account and clears its credentials', () => {
-    component.deleteRequest = { email: 'person@example.com', password: 'password' };
-
-    component.deleteAccount();
-
-    const request = http.expectOne('http://localhost:8000/accounts');
-    expect(request.request.method).toBe('DELETE');
-    expect(request.request.body).toEqual({ email: 'person@example.com', password: 'password' });
-    request.flush(null);
-    expect(component.deleteMessage).toBe('Account deleted.');
-    expect(component.deleting).toBe(false);
-    expect(component.deleteRequest).toEqual({ email: '', password: '' });
+  it('does not show account deletion on the signup page', () => {
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Delete account');
   });
 });

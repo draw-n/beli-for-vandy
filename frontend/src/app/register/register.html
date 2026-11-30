@@ -124,44 +124,5 @@
       <a href="/login">Log in</a>
     </p>
 
-    <section class="delete-section">
-      <h2>Delete account</h2>
-      <p>This permanently deletes the account after the password is verified.</p>
-
-      <form #deleteForm="ngForm" (ngSubmit)="deleteAccount()">
-        <mat-form-field appearance="outline">
-          <mat-label>Email</mat-label>
-          <input
-            matInput
-            name="deleteEmail"
-            type="email"
-            [(ngModel)]="deleteRequest.email"
-            required
-            email
-          />
-          <mat-icon matSuffix>mail</mat-icon>
-        </mat-form-field>
-
-        <mat-form-field appearance="outline">
-          <mat-label>Password</mat-label>
-          <input
-            matInput
-            name="deletePassword"
-            type="password"
-            [(ngModel)]="deleteRequest.password"
-            required
-          />
-          <mat-icon matSuffix>lock</mat-icon>
-        </mat-form-field>
-
-        <button mat-stroked-button type="submit" [disabled]="deleteForm.invalid || deleting">
-          {{ deleting ? 'Deleting…' : 'Delete account' }}
-        </button>
-
-        @if (deleteMessage) {
-          <p class="register-message" role="status">{{ deleteMessage }}</p>
-        }
-      </form>
-    </section>
   </div>
 </main>

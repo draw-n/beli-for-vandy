@@ -32,7 +32,6 @@
 }
 
 .register-header p,
-.delete-section p,
 .login-prompt {
   color: #666;
 }
@@ -82,25 +81,6 @@ button {
   margin: 16px 0 0;
   color: #866d4b;
   text-align: center;
-}
-
-.delete-section {
-  margin-top: 32px;
-  padding-top: 28px;
-  border-top: 1px solid #e5e1d8;
-}
-
-.delete-section h2 {
-  margin-bottom: 8px;
-}
-
-.delete-section p {
-  margin: 0 0 20px;
-  font-size: 14px;
-}
-
-.delete-section button {
-  color: #866d4b;
 }
 
 @media (max-width: 600px) {
