@@ -5,8 +5,9 @@ name: Deploy to production
 # the deploy step runs, acting as the approval gate described in the spec.
 #
 # Required secrets (repository-level):
-#   RENDER_PRODUCTION_DEPLOY_HOOK_URL  – Render deploy-hook URL for the
-#                                        production service.
+#   VERCEL_PRODUCTION_DEPLOY_HOOK_URL  – Vercel deploy-hook URL for the
+#                                        production project (Settings → Git →
+#                                        Deploy Hooks in the Vercel dashboard).
 #   PRODUCTION_API_URL                 – Base URL of the production API
 #                                        (no trailing slash), used for the
 #                                        health check after deploy.
@@ -31,9 +32,9 @@ jobs:
     environment: production   # waits for reviewer approval before proceeding
 
     steps:
-      - name: Deploy to production via deploy hook
+      - name: Trigger production deploy via Vercel deploy hook
         run: |
-          curl -f -s -X POST "${{ secrets.RENDER_PRODUCTION_DEPLOY_HOOK_URL }}"
+          curl -f -s -X POST "${{ secrets.VERCEL_PRODUCTION_DEPLOY_HOOK_URL }}"
 
       - name: Wait for production to become healthy
         run: |

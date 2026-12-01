@@ -1,9 +1,10 @@
 name: Deploy to staging
 
-# Runs automatically after the Docker CI/CD workflow pushes a new image to main.
-# Triggers the staging service to redeploy, waits for it to become healthy,
-# then runs post-deploy smoke tests.  A failing smoke test fails this workflow,
-# which blocks production promotion.
+# Vercel automatically deploys the main branch on every push (see vercel.json).
+# This workflow runs after the Docker CI/CD workflow completes on main, by which
+# time Vercel is already building.  It polls the staging health endpoint until
+# the new deployment is live, then runs the post-deploy smoke tests.
+# A failing smoke test fails this workflow and blocks production promotion.
 
 on:
   workflow_run:
@@ -15,35 +16,31 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
-    name: Trigger staging deploy
+  wait-for-staging:
+    name: Wait for staging deploy
     runs-on: ubuntu-latest
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
 
     steps:
-      - name: Trigger staging redeploy via deploy hook
-        run: |
-          curl -f -s -X POST "${{ secrets.RENDER_STAGING_DEPLOY_HOOK_URL }}"
-
       - name: Wait for staging to become healthy
         run: |
-          echo "Waiting for staging to become healthy..."
-          for i in $(seq 1 24); do
+          echo "Waiting for staging to become healthy after Vercel deploy..."
+          for i in $(seq 1 30); do
             http_code=$(curl -s -o /dev/null -w "%{http_code}" \
               --max-time 10 \
               "${{ secrets.STAGING_API_URL }}/health" || echo "000")
             if [ "$http_code" = "200" ]; then
-              echo "Staging is healthy after deploy."
+              echo "Staging is healthy."
               exit 0
             fi
-            echo "  attempt $i/24: HTTP $http_code – retrying in 15 s..."
-            sleep 15
+            echo "  attempt $i/30: HTTP $http_code – retrying in 10 s..."
+            sleep 10
           done
-          echo "Staging did not become healthy within 6 minutes."
+          echo "Staging did not become healthy within 5 minutes."
           exit 1
 
   smoke-tests:
     name: Post-deploy smoke tests
-    needs: deploy
+    needs: wait-for-staging
     uses: ./.github/workflows/smoke-tests.yml
     secrets: inherit
