@@ -14,8 +14,8 @@ from database import db
 import database
 from models.moderation import (
     AccountBlockCreate,
-    BulkModerationRequest,
     ModerationReason,
+    OptionalModerationReason,
     ReportCreate,
     ReportResolution,
     ReportTargetType,
@@ -94,7 +94,7 @@ async def resolve_report(
 async def _moderate_review(
     review_id: str,
     visibility: str,
-    payload: ModerationReason,
+    payload: ModerationReason | OptionalModerationReason,
     current_user: StoredUser,
     controller: ModerationController,
 ):
@@ -104,8 +104,31 @@ async def _moderate_review(
         raise _error(error) from error
 
 
+@router.get("/moderation/reviews")
+async def moderation_reviews(
+    current_user: Annotated[StoredUser, Depends(require_moderator)],
+    controller: Annotated[ModerationController, Depends(get_moderation_controller)],
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+    visibility: str | None = None,
+    location_id: str | None = None,
+    moderation_status: str | None = None,
+):
+    if visibility not in (None, "public", "hidden"):
+        raise HTTPException(status_code=422, detail="Unsupported visibility filter")
+    if moderation_status not in (None, "needs_review", "reviewed"):
+        raise HTTPException(status_code=422, detail="Unsupported moderation status filter")
+    return await controller.review_queue(
+        page=page,
+        page_size=page_size,
+        visibility=visibility,
+        location_id=location_id,
+        moderation_status=moderation_status,
+    )
+
+
 @router.post("/moderation/reviews/{review_id}/hide")
-async def hide_review(review_id: str, payload: ModerationReason, current_user: Annotated[StoredUser, Depends(require_moderator)], controller: Annotated[ModerationController, Depends(get_moderation_controller)]):
+async def hide_review(review_id: str, payload: OptionalModerationReason, current_user: Annotated[StoredUser, Depends(require_moderator)], controller: Annotated[ModerationController, Depends(get_moderation_controller)]):
     return await _moderate_review(review_id, "hidden", payload, current_user, controller)
 
 
@@ -114,24 +137,46 @@ async def restore_review(review_id: str, payload: ModerationReason, current_user
     return await _moderate_review(review_id, "public", payload, current_user, controller)
 
 
-@router.post("/moderation/reviews/{review_id}/remove")
-async def remove_review(review_id: str, payload: ModerationReason, current_user: Annotated[StoredUser, Depends(require_moderator)], controller: Annotated[ModerationController, Depends(get_moderation_controller)]):
-    return await _moderate_review(review_id, "removed", payload, current_user, controller)
-
-
-@router.post("/moderation/reviews/bulk")
-async def bulk_review_moderation(
-    payload: BulkModerationRequest,
+@router.post("/moderation/reviews/{review_id}/mark-reviewed")
+async def mark_reviewed(
+    review_id: str,
+    payload: OptionalModerationReason,
     current_user: Annotated[StoredUser, Depends(require_moderator)],
     controller: Annotated[ModerationController, Depends(get_moderation_controller)],
 ):
-    visibility = {"hide": "hidden", "restore": "public", "remove": "removed"}.get(payload.action.value)
-    if visibility is None:
-        raise HTTPException(status_code=422, detail="Unsupported bulk review action")
-    results = []
-    for review_id in payload.target_ids:
-        results.append(await _moderate_review(review_id, visibility, ModerationReason(reason=payload.reason), current_user, controller))
-    return {"items": results}
+    try:
+        return await controller.mark_reviewed(review_id, current_user.uuid, payload.reason)
+    except (TargetNotFoundError, InvalidModerationActionError) as error:
+        raise _error(error) from error
+
+
+@router.delete("/moderation/reviews/{review_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_review(
+    review_id: str,
+    payload: OptionalModerationReason,
+    current_user: Annotated[StoredUser, Depends(require_moderator)],
+    controller: Annotated[ModerationController, Depends(get_moderation_controller)],
+):
+    try:
+        await controller.delete_review(review_id, current_user.uuid, payload.reason)
+    except (TargetNotFoundError, InvalidModerationActionError) as error:
+        raise _error(error) from error
+
+
+@router.delete("/moderation/reviews/{review_id}/photos/{photo_id}")
+async def remove_review_photo(
+    review_id: str,
+    photo_id: str,
+    payload: ModerationReason,
+    current_user: Annotated[StoredUser, Depends(require_moderator)],
+    controller: Annotated[ModerationController, Depends(get_moderation_controller)],
+):
+    try:
+        return await controller.remove_review_photo(
+            review_id, photo_id, current_user.uuid, payload.reason
+        )
+    except (TargetNotFoundError, InvalidModerationActionError) as error:
+        raise _error(error) from error
 
 
 async def _moderate_photo(photo_id: str, photo_status: str, payload: ModerationReason, current_user: StoredUser, controller: ModerationController):
@@ -190,6 +235,32 @@ async def unsuspend_account(user_id: str, payload: ModerationReason, current_use
         raise _error(error) from error
 
 
+@router.patch("/admin/users/{user_id}/block")
+async def block_admin_user(
+    user_id: str,
+    payload: ModerationReason,
+    current_user: Annotated[StoredUser, Depends(require_admin)],
+    controller: Annotated[ModerationController, Depends(get_moderation_controller)],
+):
+    try:
+        return await controller.block_account(user_id, current_user.uuid, payload.reason)
+    except (TargetNotFoundError, InvalidModerationActionError) as error:
+        raise _error(error) from error
+
+
+@router.patch("/admin/users/{user_id}/unblock")
+async def unblock_admin_user(
+    user_id: str,
+    payload: ModerationReason,
+    current_user: Annotated[StoredUser, Depends(require_admin)],
+    controller: Annotated[ModerationController, Depends(get_moderation_controller)],
+):
+    try:
+        return await controller.unblock_account(user_id, current_user.uuid, payload.reason)
+    except (TargetNotFoundError, InvalidModerationActionError) as error:
+        raise _error(error) from error
+
+
 @router.post("/moderation/account-blocks", status_code=status.HTTP_201_CREATED)
 async def create_account_block(payload: AccountBlockCreate, current_user: Annotated[StoredUser, Depends(require_admin)], controller: Annotated[ModerationController, Depends(get_moderation_controller)]):
     try:
@@ -221,5 +292,5 @@ async def delete_content(
 
 
 @router.get("/admin/audit-log")
-async def audit_log(page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=100), target_type: str | None = None, target_id: str | None = None, current_user: StoredUser = Depends(require_moderator), controller: ModerationController = Depends(get_moderation_controller)):
+async def audit_log(page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=100), target_type: str | None = None, target_id: str | None = None, current_user: StoredUser = Depends(require_moderator), controller: ModerationController = Depends(get_moderation_controller)):
     return await controller.audit_log(page=page, page_size=page_size, target_type=target_type, target_id=target_id)

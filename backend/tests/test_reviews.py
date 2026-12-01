@@ -19,7 +19,13 @@ REVIEW_DATA = {
 async def test_create_review(client):
     response = await client.post(
         "/reviews/",
-        json=REVIEW_DATA
+        json={
+            **REVIEW_DATA,
+            "visibility": "hidden",
+            "moderation_status": "reviewed",
+            "moderated_at": "2026-10-01T00:00:00Z",
+            "moderated_by": "forged-moderator",
+        },
     )
 
     assert response.status_code == 200
@@ -38,6 +44,10 @@ async def test_create_review(client):
     assert data["updated_at"] == REVIEW_DATA["updated_at"]
     assert data["photo_ids"] == REVIEW_DATA["photo_ids"]
     assert data["favorite_dishes"] == ["Mac and cheese", "Roasted vegetables"]
+    assert data["moderation_status"] == "needs_review"
+    assert data["moderated_at"] is None
+    assert data["moderated_by"] is None
+    assert data["visibility"] == "public"
 
 
 @pytest.mark.asyncio
@@ -265,6 +275,33 @@ async def test_update_review(client):
     assert data["user_id"] == REVIEW_DATA["user_id"]
     assert data["location_id"] == REVIEW_DATA["location_id"]
     assert data["created_at"] == REVIEW_DATA["created_at"]
+
+
+@pytest.mark.asyncio
+async def test_owner_edit_resets_moderation_and_advances_updated_at(client, mock_db):
+    created = await client.post("/reviews/", json=REVIEW_DATA)
+    review_id = created.json()["uuid"]
+    await mock_db["reviews"].update_one(
+        {"uuid": review_id},
+        {
+            "$set": {
+                "moderation_status": "reviewed",
+                "moderated_at": "2026-10-01T00:00:00Z",
+                "moderated_by": "moderator-1",
+            }
+        },
+    )
+
+    updated = await client.put(
+        f"/reviews/{review_id}",
+        json={"note": "The updated review"},
+    )
+
+    assert updated.status_code == 200
+    assert updated.json()["moderation_status"] == "needs_review"
+    assert updated.json()["moderated_at"] is None
+    assert updated.json()["moderated_by"] is None
+    assert updated.json()["updated_at"] > REVIEW_DATA["updated_at"]
 
 @pytest.mark.asyncio
 async def test_update_review_not_found(client):

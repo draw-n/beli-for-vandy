@@ -1,7 +1,7 @@
 from hashlib import sha256
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from pydantic import EmailStr
 
 from controllers.login_rate_limit import AccountCreationLimiter, LoginAttemptLimiter
@@ -22,6 +22,7 @@ from database import db
 from models.user import (
     LoginResponse,
     PrivilegeChange,
+    RoleChange,
     StoredUser,
     UserCreate,
     UserLogin,
@@ -251,6 +252,57 @@ async def delete_account(
 
 
 admin_router = APIRouter(prefix="/admin", tags=["Administration"])
+
+
+@admin_router.get("/users")
+async def get_admin_users(
+    controller: Annotated[UserController, Depends(get_user_controller)],
+    _: Annotated[StoredUser, Depends(require_admin)],
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+    search: str | None = None,
+    role: str | None = None,
+    account_status: str | None = None,
+):
+    if role not in (None, "user", "moderator", "admin"):
+        raise HTTPException(status_code=422, detail="Unsupported role filter")
+    if account_status not in (None, "active", "suspended", "deleted"):
+        raise HTTPException(status_code=422, detail="Unsupported account status filter")
+    return await controller.list_users(
+        page=page,
+        page_size=page_size,
+        search=search,
+        role=role,
+        account_status=account_status,
+    )
+
+
+@admin_router.get("/users/{user_uuid}")
+async def get_admin_user(
+    user_uuid: str,
+    controller: Annotated[UserController, Depends(get_user_controller)],
+    _: Annotated[StoredUser, Depends(require_admin)],
+):
+    user = await controller.get_user_detail(user_uuid)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+
+
+@admin_router.patch("/users/{user_uuid}/role")
+async def update_admin_user_role(
+    user_uuid: str,
+    payload: RoleChange,
+    controller: Annotated[UserController, Depends(get_user_controller)],
+    current_user: Annotated[StoredUser, Depends(require_admin)],
+):
+    return await _change_role(
+        user_uuid,
+        payload.role,
+        PrivilegeChange(password=payload.password),
+        controller,
+        current_user,
+    )
 
 
 async def _change_role(

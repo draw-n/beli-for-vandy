@@ -18,16 +18,6 @@ class ReportStatus(str, Enum):
     ESCALATED = "escalated"
 
 
-class ModerationAction(str, Enum):
-    HIDE = "hide"
-    RESTORE = "restore"
-    REMOVE = "remove"
-    SKIP = "skip"
-    DISMISS = "dismiss"
-    ESCALATE = "escalate"
-    DELETE = "delete"
-
-
 class ReportCreate(BaseModel):
     target_type: ReportTargetType
     target_id: str = Field(min_length=1)
@@ -43,10 +33,8 @@ class ModerationReason(BaseModel):
     reason: str = Field(min_length=1, max_length=1000)
 
 
-class BulkModerationRequest(BaseModel):
-    target_ids: list[str] = Field(min_length=1, max_length=100)
-    action: ModerationAction
-    reason: str = Field(min_length=1, max_length=1000)
+class OptionalModerationReason(BaseModel):
+    reason: str = Field(default="", max_length=1000)
 
 
 class SuspensionRequest(BaseModel):
@@ -72,3 +60,8 @@ class AuditRecord(BaseModel):
     reason: str | None = None
     created_at: datetime
     metadata: dict[str, object] = Field(default_factory=dict)
+    actor_name: str | None = None
+    actor_username: str | None = None
+    target_name: str | None = None
+    target_username: str | None = None
+    affected_user_id: str | None = None

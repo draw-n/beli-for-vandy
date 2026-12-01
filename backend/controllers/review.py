@@ -1,5 +1,6 @@
-from uuid import uuid4
+from datetime import datetime, timezone
 from typing import Any
+from uuid import uuid4
 
 from fastapi import HTTPException
 
@@ -105,6 +106,10 @@ async def create_review(
     current_user_id = current_user.uuid
     review_data["user_id"] = current_user_id
     review_data["uuid"] = str(uuid4())
+    review_data["visibility"] = "public"
+    review_data["moderation_status"] = "needs_review"
+    review_data["moderated_at"] = None
+    review_data["moderated_by"] = None
 
     photo_ids = review_data.get("photo_ids")
     if photo_ids:
@@ -250,6 +255,8 @@ async def update_review(
             detail="No fields provided for update"
         )
 
+    update_data["updated_at"] = datetime.now(timezone.utc)
+    update_data["moderation_status"] = "needs_review"
     if "photo_ids" in update_data:
         if current_user_id is None:
             raise HTTPException(status_code=401, detail="Bearer authentication is required to modify review photos.")
@@ -273,7 +280,10 @@ async def update_review(
                 await mark_photo_unreferenced(photo_id, bucket=bucket)
             result = await database.reviews_collection.update_one(
                 {"uuid": review_id},
-                {"$set": update_data}
+                {
+                    "$set": update_data,
+                    "$unset": {"moderated_at": "", "moderated_by": ""},
+                }
             )
             if result.matched_count == 0:
                 raise HTTPException(status_code=404, detail="Review not found")
@@ -286,7 +296,10 @@ async def update_review(
 
     result = await database.reviews_collection.update_one(
         {"uuid": review_id},
-        {"$set": update_data}
+        {
+            "$set": update_data,
+            "$unset": {"moderated_at": "", "moderated_by": ""},
+        }
     )
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Review not found")

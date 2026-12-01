@@ -18,7 +18,7 @@ if (process.env.PLAYWRIGHT_REUSE_BUILD !== '1') {
   );
 
   if (build.status !== 0) process.exit(build.status ?? 1);
-} else if (!existsSync(path.join(browserOutput, 'index.html'))) {
+} else if (!existsSync(path.join(browserOutput, 'index.csr.html'))) {
   console.error('PLAYWRIGHT_REUSE_BUILD=1 requires an existing Angular browser build.');
   process.exit(1);
 }
@@ -26,5 +26,5 @@ if (process.env.PLAYWRIGHT_REUSE_BUILD !== '1') {
 const express = require('express');
 const app = express();
 app.use(express.static(browserOutput));
-app.use((_request, response) => response.sendFile(path.join(browserOutput, 'index.html')));
+app.use((_request, response) => response.sendFile(path.join(browserOutput, 'index.csr.html')));
 app.listen(14200, '127.0.0.1');

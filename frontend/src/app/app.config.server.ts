@@ -8,7 +8,7 @@ const serverConfig: ApplicationConfig = {
       withRoutes([
         {
           path: '',
-          renderMode: RenderMode.Prerender,
+          renderMode: RenderMode.Client,
         },
         {
           path: 'login',

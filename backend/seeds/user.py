@@ -23,7 +23,7 @@ def seed_users() -> None:
 	client = MongoClient(MONGODB_URI)
 
 	try:
-		users = client["beli_db"]["users"]
+		users = client.get_default_database("beli_db")["users"]
 		created_at = datetime.now(timezone.utc)
 		seed_data = [
 			UserCreate(

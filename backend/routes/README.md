@@ -241,8 +241,10 @@ owner-mismatched photos return `404`; pending uploads stay private until referen
 by a saved review.
 
 Moderation metadata is represented on reviews with `visibility` and
-`moderation_status`. Public photo retrieval requires an attached review whose
-visibility is neither `hidden` nor `removed`.
+`moderation_status`. Visibility is `public` or `hidden`; moderation status is
+`needs_review` or `reviewed`. A review edit updates `updated_at` and resets its
+moderation status to `needs_review`. Public photo retrieval requires an attached
+review whose visibility is not `hidden`.
 
 ## Manual orphan-photo cleanup
 
@@ -282,12 +284,25 @@ active bearer account, and review authorship is always taken from that account.
 ## Moderation and account controls
 
 Authenticated users can report reviews, photos, or accounts with
-`POST /reports`. Moderators can use `GET /moderation/queue`,
-`GET /moderation/reports/{report_id}`, and
-`POST /moderation/reports/{report_id}/resolve`. Review and photo hide, restore,
-remove, and bulk-review routes require moderator authorization. Moderation photo
-retrieval is authenticated at `GET /moderation/photos/{photo_id}` and never
-exposes pending or unrelated uploads through the public photo route.
+`POST /reports`. Moderators can use the following review-management endpoints:
+
+- `GET /moderation/reviews?page=1&page_size=25` returns reviews sorted by
+  `updated_at` descending, with `visibility`, `location_id`, and
+  `moderation_status` filters and total-count metadata.
+- `POST /moderation/reviews/{review_id}/hide` and
+  `POST /moderation/reviews/{review_id}/restore` change review visibility.
+- `POST /moderation/reviews/{review_id}/mark-reviewed` marks a review as
+  reviewed without changing visibility.
+- `DELETE /moderation/reviews/{review_id}` permanently deletes a review.
+- `DELETE /moderation/reviews/{review_id}/photos/{photo_id}` detaches one photo
+  without deleting the review; orphan-photo cleanup handles its stored bytes.
+
+These mutations are recorded in the audit log; hiding a review and marking it as
+reviewed do not require a reason. Review changes store `moderated_at` and `moderated_by`.
+Moderation photo retrieval is authenticated at `GET /moderation/photos/{photo_id}`
+and never exposes pending or unrelated uploads through the public photo route.
+Report queue endpoints remain available separately for existing review, photo,
+and account reports.
 
 Administrators can suspend or unsuspend accounts, manage email/domain/username
 registration blocks, and permanently delete explicitly targeted content:
@@ -302,4 +317,6 @@ Suspension and privilege changes increment `security_version`, invalidating
 existing tokens. The final administrator cannot be suspended or demoted.
 `GET /admin/audit-log` is available to moderators and administrators; audit
 records are append-only and include the actor, target, action, reason, and time.
-Destructive moderation and permanent deletion require a non-empty reason.
+Restoring reviews, marking reviews reviewed, removing review images, and account
+suspensions require a non-empty reason. Hiding or deleting a review does not
+require a reason.

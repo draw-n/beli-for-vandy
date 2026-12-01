@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectorRef, Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AccountApi } from '../api/account.api';
 import { AuthService } from '../auth.service';
 import { MatButtonModule } from '@angular/material/button';
@@ -27,6 +27,7 @@ import { MatInputModule } from '@angular/material/input';
 })
 export class LoginComponent {
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly accountApi = inject(AccountApi);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly auth = inject(AuthService);
@@ -52,7 +53,12 @@ export class LoginComponent {
         document.cookie = `mockAuth=${account.uuid}; path=/; SameSite=Lax`;
         this.auth.setSession(account);
         this.changeDetector.markForCheck();
-        this.router.navigate(['/locations']);
+        const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+        if (returnUrl?.startsWith('/') && !returnUrl.startsWith('//')) {
+          void this.router.navigateByUrl(returnUrl);
+        } else {
+          void this.router.navigate(['/locations']);
+        }
       },
       error: (error: HttpErrorResponse) => {
         this.loginMessage = error.error?.detail ?? 'Could not log in.';
