@@ -1,11 +1,11 @@
-<div class="page">
+<div class="page-layout">
   <header>
     <div class="header-top">
       <p class="eyebrow">PROFILE</p>
     </div>
 
-    <h1>{{ account ? account.first_name + ' ' + account.last_name : 'Profile' }}</h1>
-    <p class="subtitle">Beli for Vandy profile.</p>
+    <h1 class="page-title">{{ account ? account.first_name + ' ' + account.last_name : 'Profile' }}</h1>
+    <p class="page-description">Beli for Vandy profile.</p>
   </header>
 
   <main>
@@ -51,7 +51,7 @@
         <div class="ranking-row" *ngFor="let entry of friendRankings">
           <span class="rank-number">#{{ entry.rank }}</span>
           <span class="location-name">{{ entry.location_name }}</span>
-          <strong class="rating-badge">{{ entry.rating }}/10</strong>
+          <strong class="beli-tag rating-badge">{{ entry.rating }}/10</strong>
         </div>
       </div>
 

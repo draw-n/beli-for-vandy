@@ -1,5 +1,6 @@
 :host {
   display: block;
+  background-color: #f7f5ef;
 }
 
 .register-page {
@@ -7,17 +8,16 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 24px;
-  background-color: #f7f5ef;
 }
 
 .register-card {
   width: 100%;
-  max-width: 560px;
+  max-width: 640px;
   padding: 40px;
   background-color: white;
   border-radius: 12px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  box-sizing: border-box;
 }
 
 .register-header {
@@ -26,19 +26,12 @@
 }
 
 .register-header h1 {
-  margin: 0 0 8px;
-  font-size: 32px;
   color: #866d4b;
 }
 
-.register-header p,
 .delete-section p,
 .login-prompt {
   color: #666;
-}
-
-.register-header p {
-  margin: 0;
 }
 
 h2 {
@@ -99,11 +92,7 @@ button {
   font-size: 14px;
 }
 
-.delete-section button {
-  color: #866d4b;
-}
-
-@media (max-width: 600px) {
+@media (max-width: 575.98px) {
   .register-card {
     padding: 28px 20px;
   }

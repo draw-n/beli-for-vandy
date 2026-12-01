@@ -1,4 +1,4 @@
-<div class="page">
+<div class="page-layout">
   <header class="page-header">
     <div class="header-top">
       <p class="eyebrow">VANDERBILT DINING</p>
@@ -7,9 +7,9 @@
 
     <div class="hero">
       <div class="hero-text">
-        <h1>Find your people.</h1>
+        <h1 class="page-title">Find your people.</h1>
 
-        <p class="subtitle">
+        <p class="page-description subtitle">
           Follow friends, discover what they're eating, and find your next favorite spot together.
         </p>
       </div>
@@ -132,7 +132,7 @@
                 </h3>
 
                 @if (socialUser.status === 'mutual') {
-                  <span class="friend-badge">
+                  <span class="beli-tag friend-badge">
                     <mat-icon>people</mat-icon>
                     Friends
                   </span>
@@ -151,7 +151,7 @@
               </p>
 
               @if (socialUser.status === 'follows-you') {
-                <span class="follows-you"> Follows you </span>
+                <span class="beli-tag follows-you"> Follows you </span>
               }
             </div>
 

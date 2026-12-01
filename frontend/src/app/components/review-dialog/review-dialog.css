@@ -33,7 +33,33 @@ mat-form-field {
 }
 
 .photo-upload-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--beli-accent);
+  border-radius: var(--beli-control-shape);
+  color: var(--beli-accent-text);
   cursor: pointer;
+}
+
+.photo-upload-button:focus-within {
+  outline: 2px solid var(--beli-accent-text);
+  outline-offset: 2px;
+}
+
+.photo-upload-button:has(input:disabled) {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.photo-upload-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* Preview grid */
@@ -66,7 +92,7 @@ mat-form-field {
 
 /* Mobile */
 
-@media (max-width: 600px) {
+@media (max-width: 575.98px) {
   .form {
     min-width: 0;
     width: 100%;
@@ -74,5 +100,9 @@ mat-form-field {
 
   .photo-previews {
     grid-template-columns: repeat(2, 1fr);
+  }
+
+  .photo-heading {
+    flex-wrap: wrap;
   }
 }
