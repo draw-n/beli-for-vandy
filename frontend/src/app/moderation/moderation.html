@@ -4,13 +4,6 @@
     <p>Review content, manage accounts, and track moderation activity.</p>
   </header>
 
-<mat-toolbar>
-  <span>Moderation</span>
-  <span class="spacer"></span>
-  <button mat-button type="button" (click)="logout()">Sign out</button>
-</mat-toolbar>
-
-<main class="page-layout">
   @if (errorMessage()) {
     <div class="error" role="alert">{{ errorMessage() }}</div>
   }
@@ -150,34 +143,6 @@
             <span>Page {{ page() }} of {{ totalPages }}</span>
             <button mat-stroked-button type="button" [disabled]="page() >= totalPages || loading() || removingPhotos()" (click)="goToPage(page() + 1)">Next</button>
           </nav>
-  <h1 class="page-title">Moderation queue</h1>
-  <section>
-    <div class="filters">
-      <mat-form-field>
-        <mat-label>Content type</mat-label>
-        <mat-select [(ngModel)]="targetType" (selectionChange)="loadQueue()">
-          <mat-option value="">All</mat-option>
-          <mat-option value="review">Reviews</mat-option>
-          <mat-option value="photo">Photos</mat-option>
-          <mat-option value="account">Accounts</mat-option>
-        </mat-select>
-      </mat-form-field>
-      <mat-form-field>
-        <mat-label>Reason</mat-label>
-        <input matInput [(ngModel)]="reasonFilter" (keyup.enter)="loadQueue()">
-      </mat-form-field>
-      <button mat-flat-button type="button" (click)="loadQueue()" [disabled]="loading()">Refresh</button>
-    </div>
-
-    @for (report of reports(); track report.uuid) {
-      <article class="report">
-        <header><strong>{{ report.target_type }}</strong><span>{{ report.created_at | date:'medium' }}</span></header>
-        <p>{{ report.reason }}</p>
-        <pre>{{ report.target | json }}</pre>
-        @if (report.target_type !== 'account') {
-          <button mat-button type="button" (click)="moderate(report, 'hide')">Hide</button>
-          <button mat-button type="button" (click)="moderate(report, 'restore')">Restore</button>
-          <button mat-button type="button" (click)="moderate(report, 'remove')">Remove</button>
         }
       </section>
     </mat-tab>
