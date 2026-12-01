@@ -45,10 +45,14 @@ def test_health_endpoint():
     assert "version" in body, "Health response missing 'version'"
     assert "commit_sha" in body, "Health response missing 'commit_sha'"
     assert "database" in body, "Health response missing 'database'"
-    assert body["database"] == "reachable", (
-        f"Database unreachable on staging: {body}"
-    )
+    assert body["database"] == "reachable", f"Database unreachable on staging: {body}"
     assert body["status"] == "ok", f"Health status is not 'ok': {body}"
+
+
+def test_api_root_reachable():
+    """GET / returns 200 — confirms the API is up even before /health is deployed."""
+    r = httpx.get(f"{BASE_URL}/", timeout=TIMEOUT)
+    assert r.status_code == 200, f"API root unreachable ({r.status_code}): {r.text}"
 
 
 # ---------------------------------------------------------------------------
@@ -97,7 +101,7 @@ def test_review_journey():
     )
     locations = locs_r.json()
     assert locations, "No locations returned — seed data may be missing on staging"
-    location_id = locations[0]["id"]
+    location_id = locations[0]["uuid"]
 
     # Create a smoke-test review with a unique tag so we can find it.
     unique_tag = f"smoke-{uuid.uuid4().hex[:8]}"
