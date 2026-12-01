@@ -5,16 +5,6 @@
   color: #181818;
 }
 
-/* Page */
-
-.page {
-  max-width: 1100px;
-  min-height: 100vh;
-  margin: 0 auto;
-  padding: 32px 24px 64px;
-  box-sizing: border-box;
-}
-
 /* Header */
 
 .page-header {
@@ -61,16 +51,8 @@
   min-width: 0;
 }
 
-.hero h1 {
-  margin: 0 0 8px;
-}
-
 .subtitle {
   max-width: 600px;
-  margin: 0;
-  color: #666;
-  font-size: 17px;
-  line-height: 1.6;
 }
 
 /* Friend count */
@@ -121,8 +103,8 @@
   align-items: center;
   gap: 4px;
   padding: 4px;
-  background: #eeeeee;
-  border-radius: 999px;
+  background: var(--beli-accent-soft);
+  border-radius: var(--beli-control-shape);
 }
 
 .view-toggle-button {
@@ -131,9 +113,9 @@
   gap: 7px;
   padding: 9px 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--beli-control-shape);
   background: transparent;
-  color: #666;
+  color: var(--beli-accent-text);
   font: inherit;
   font-size: 14px;
   font-weight: 600;
@@ -145,13 +127,12 @@
 }
 
 .view-toggle-button:hover {
-  color: #181818;
+  color: var(--beli-accent-text);
 }
 
 .view-toggle-button.active {
-  background: white;
-  color: #181818;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+  background: var(--beli-accent);
+  color: white;
 }
 
 .view-toggle-button mat-icon {
@@ -167,8 +148,9 @@
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  background: #e2e2e2;
-  border-radius: 999px;
+  background: white;
+  border-radius: var(--beli-control-shape);
+  color: var(--beli-accent-text);
   font-size: 11px;
   font-weight: 700;
   box-sizing: border-box;
@@ -264,6 +246,7 @@ main {
 .person-info {
   min-width: 0;
   flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .name-row {
@@ -289,17 +272,6 @@ main {
   text-decoration: underline;
 }
 
-.friend-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  background: #eeeeee;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
 .friend-badge mat-icon {
   width: 13px;
   height: 13px;
@@ -319,14 +291,7 @@ main {
 }
 
 .follows-you {
-  display: inline-block;
   margin-top: 7px;
-  padding: 3px 8px;
-  background: #f0f0f0;
-  border-radius: 999px;
-  color: #555;
-  font-size: 11px;
-  font-weight: 600;
 }
 
 /* Person action */
@@ -391,19 +356,17 @@ main {
 
 /* Mobile */
 
-@media (max-width: 600px) {
-  .page {
-    padding: 24px 16px 48px;
-  }
-
-  .header-top {
-    align-items: flex-start;
-  }
-
+@media (max-width: 767.98px) {
   .hero {
     align-items: flex-start;
     flex-direction: column;
     gap: 20px;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .header-top {
+    align-items: flex-start;
   }
 
   .friend-count {
