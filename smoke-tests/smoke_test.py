@@ -12,7 +12,6 @@ import uuid
 from datetime import datetime, timezone
 
 import httpx
-import pytest
 
 BASE_URL = os.environ["STAGING_API_URL"].rstrip("/")
 USERNAME = os.environ["STAGING_TEST_USERNAME"]
@@ -41,7 +40,6 @@ def _login() -> tuple[str, str]:
 # Test 1 — health endpoint
 # ---------------------------------------------------------------------------
 
-@pytest.mark.xfail(reason="New endpoint — not yet deployed to staging", strict=False)
 def test_health_endpoint():
     """GET /health returns 200 with version, commit_sha, and a reachable database."""
     r = httpx.get(f"{BASE_URL}/health", timeout=TIMEOUT)
