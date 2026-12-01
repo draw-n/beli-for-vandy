@@ -207,6 +207,5 @@ jobs:
   smoke-tests:
     name: Smoke tests (staging)
     needs: [quality-gate, security-gate]
-    if: github.event_name == 'push'
     uses: ./.github/workflows/smoke-tests.yml
     secrets: inherit
