@@ -62,6 +62,13 @@ four from 1200px. Smaller layouts wrap navigation, forms, and actions while
 keeping the existing typography. Run the responsive browser checks with
 `npm run test:integration -- responsive.spec.ts`.
 
+## Buttons and tags
+
+Angular Material buttons and chips share the sign-up page's warm accent and pill
+shape through the theme in `src/material-theme.scss`. Use filled buttons for
+primary actions, outlined buttons for secondary actions, and text buttons for
+less prominent actions. Use `beli-tag` for non-Material status badges.
+
 ## Additional Resources
 
 For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.

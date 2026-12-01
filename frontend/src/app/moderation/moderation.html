@@ -4,13 +4,13 @@
   <button mat-button type="button" (click)="logout()">Sign out</button>
 </mat-toolbar>
 
-<main>
+<main class="page-layout">
   @if (errorMessage()) {
     <p class="error" role="alert">{{ errorMessage() }}</p>
   }
 
+  <h1 class="page-title">Moderation queue</h1>
   <section>
-    <h1>Moderation queue</h1>
     <div class="filters">
       <mat-form-field>
         <mat-label>Content type</mat-label>

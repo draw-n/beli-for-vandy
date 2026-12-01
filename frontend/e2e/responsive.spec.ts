@@ -58,6 +58,134 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   });
 }
 
+test('buttons and tags use the sign-up palette throughout the app', async ({ page }) => {
+  await setup(page);
+  await page.goto('/register');
+  await page.getByLabel('Username').fill('newuser');
+  await page.getByLabel('Email', { exact: true }).first().fill('new@example.com');
+  await page.getByLabel('First name').fill('New');
+  await page.getByLabel('Last name').fill('User');
+  await page.getByLabel('Password', { exact: true }).first().fill('password');
+  await page.getByLabel('Home city').fill('Nashville');
+
+  const primary = page.getByRole('button', { name: 'Create account' });
+  await expect(primary).toBeEnabled();
+  const primaryStyle = await primary.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, color: style.color, radius: style.borderRadius };
+  });
+  expect(primaryStyle).toEqual({ background: 'rgb(134, 109, 75)', color: 'rgb(255, 255, 255)', radius: '999px' });
+  await page.getByLabel('Email', { exact: true }).last().fill('new@example.com');
+  await page.getByLabel('Password', { exact: true }).last().fill('password');
+  const outlined = page.getByRole('button', { name: 'Delete account' });
+  await expect(outlined).toBeEnabled();
+  await expect.poll(() => outlined.evaluate((element) => getComputedStyle(element).borderColor)).toBe(primaryStyle.background);
+  expect(await outlined.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { border: style.borderColor, color: style.color, radius: style.borderRadius };
+  })).toEqual({ border: primaryStyle.background, color: 'rgb(93, 73, 47)', radius: primaryStyle.radius });
+
+  await page.evaluate(() => {
+    history.pushState({}, '', '/locations/hall-0');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  const reviewButton = page.getByRole('button', { name: 'Rate & review' });
+  await expect(reviewButton).toBeVisible();
+  expect(await reviewButton.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, color: style.color, radius: style.borderRadius };
+  })).toEqual(primaryStyle);
+  const selectedFilter = page.getByRole('button', { name: 'All', exact: true });
+  await expect(selectedFilter).toHaveAttribute('aria-pressed', 'true');
+  expect(await selectedFilter.evaluate((element) => ({
+    background: getComputedStyle(element).backgroundColor,
+    color: getComputedStyle(element).color,
+  }))).toEqual({ background: primaryStyle.background, color: primaryStyle.color });
+  const chip = page.locator('mat-chip').first();
+  await expect(chip).toBeVisible();
+  expect(await chip.evaluate((element) => getComputedStyle(element).getPropertyValue('--mat-chip-container-shape-radius').trim())).toBe('999px');
+
+  await reviewButton.click();
+  const upload = page.locator('.photo-upload-button');
+  await expect(upload).toBeVisible();
+  expect(await upload.evaluate((element) => getComputedStyle(element).borderRadius)).toBe(primaryStyle.radius);
+  await page.locator('.photo-upload-input').focus();
+  await expect(page.locator('.photo-upload-input')).toBeFocused();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.evaluate(() => {
+    history.pushState({}, '', '/friends');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  const toggle = page.getByRole('button', { name: 'Discover', exact: true });
+  await expect(toggle).toBeVisible();
+  await expect.poll(() => toggle.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(primaryStyle.background);
+  const follow = page.getByRole('button', { name: 'Follow', exact: true });
+  await expect(follow).toBeVisible();
+  expect(await follow.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(primaryStyle.background);
+
+  await page.evaluate(() => {
+    history.pushState({}, '', '/profile');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  const badge = page.locator('.rating-badge');
+  await expect(badge).toBeVisible();
+  expect(await badge.evaluate((element) => ({
+    radius: getComputedStyle(element).borderRadius,
+    color: getComputedStyle(element).color,
+  }))).toEqual({ radius: primaryStyle.radius, color: 'rgb(93, 73, 47)' });
+});
+
+test('pages share responsive content spacing and heading typography', async ({ page }) => {
+  await setup(page);
+  const pages = [
+    '/login', '/register', '/locations', '/locations/hall-0', '/profile', '/users/user-2',
+    '/friends', '/friend-feed', '/favorite-dishes', '/rankings', '/moderation', '/admin',
+  ];
+
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/login');
+    for (const path of pages) {
+      await page.evaluate((url) => {
+        history.pushState({}, '', url);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }, path);
+
+      const layout = page.locator('.page-layout');
+      const title = layout.locator('h1.page-title');
+      await expect(title, path).toBeVisible();
+      if (path === '/locations/hall-0') await expect(title).toHaveText('Dining Hall 0');
+      const spacing = await layout.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return {
+          width: element.getBoundingClientRect().width,
+          padding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft],
+        };
+      });
+      expect(spacing, path).toEqual({
+        width: Math.min(width, 1100),
+        padding: width < 576 ? ['24px', '16px', '48px', '16px'] : ['32px', '24px', '64px', '24px'],
+      });
+      const titleStyle = await title.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight];
+      });
+      expect(titleStyle, path).toEqual(['Roboto, sans-serif', '32px', '500', '38.4px']);
+
+      const description = layout.locator('.page-description');
+      if (!['/rankings', '/moderation', '/admin'].includes(path)) {
+        await expect(description, path).toBeVisible();
+        const descriptionStyle = await description.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight];
+        });
+        expect(descriptionStyle, path).toEqual(['Roboto, sans-serif', '17px', '400', '27.2px']);
+      }
+    }
+  }
+});
+
 for (const width of [320, 575, 576, 767, 768, 991, 992, 1199, 1200]) {
 test(`all pages and interactive layouts fit at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 800 });

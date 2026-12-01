@@ -1,9 +1,6 @@
-.page {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 24px;
+.page-header {
+  margin-bottom: 32px;
 }
-
 .header-top,
 .header-actions,
 .favorite-dish mat-card-content {
@@ -18,13 +15,10 @@
 }
 
 .eyebrow {
+  margin: 0 0 8px;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.1em;
-}
-
-.subtitle {
-  color: #666;
 }
 
 .favorites-list {
@@ -66,10 +60,4 @@
 
 .error-message {
   color: #b3261e;
-}
-
-@media (max-width: 575.98px) {
-  .page {
-    padding: 24px 16px;
-  }
 }

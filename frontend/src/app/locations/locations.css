@@ -2,12 +2,6 @@
   display: block;
 }
 
-.page {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 32px 24px 64px;
-}
-
 /* Header */
 
 header {
@@ -28,10 +22,6 @@ header {
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.12em;
-}
-
-h1 {
-  margin: 0 0 8px;
 }
 
 .subtitle {
@@ -169,12 +159,6 @@ mat-card-content {
 }
 
 /* Mobile */
-
-@media (max-width: 575.98px) {
-  .page {
-    padding: 24px 16px 48px;
-  }
-}
 
 @media (min-width: 576px) {
   .dining-grid {
