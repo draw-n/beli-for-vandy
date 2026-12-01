@@ -8,7 +8,7 @@ import { Profile } from './user-profile/user-profile';
 import { FriendsComponent } from './friends/friends';
 import { FavoriteDishesPage } from './favorite-dishes/favorite-dishes';
 import { RankingsPage } from './rankings/rankings';
-import { moderatorGuard, adminGuard } from './auth.guards';
+import { authGuard, guestGuard, moderatorGuard, adminGuard } from './auth.guards';
 import { ModerationDashboard } from './moderation/moderation';
 import { FriendFeed } from './friend-feed/friend-feed';
 
@@ -20,10 +20,12 @@ export const routes: Routes = [
   },
   {
     path: 'login',
+    canActivate: [guestGuard],
     component: LoginComponent,
   },
   {
     path: 'register',
+    canActivate: [guestGuard],
     component: Register,
   },
   {
@@ -36,30 +38,37 @@ export const routes: Routes = [
   },
   {
     path: 'profile',
+    canActivate: [authGuard],
     component: Profile,
   },
   {
     path: 'users/:id',
+    canActivate: [authGuard],
     component: Profile,
   },
   {
     path: 'profile/:id',
+    canActivate: [authGuard],
     component: Profile,
   },
   {
     path: 'friends',
+    canActivate: [authGuard],
     component: FriendsComponent,
   },
   {
     path: 'friend-feed',
+    canActivate: [authGuard],
     component: FriendFeed,
   },
   {
     path: 'favorite-dishes',
+    canActivate: [authGuard],
     component: FavoriteDishesPage,
   },
   {
     path: 'rankings',
+    canActivate: [authGuard],
     component: RankingsPage,
   },
   {
