@@ -2,12 +2,6 @@
   display: block;
 }
 
-.page {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 32px 24px 64px;
-}
-
 /* Header */
 
 header {
@@ -19,10 +13,6 @@ header {
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.12em;
-}
-
-h1 {
-  margin: 0 0 8px;
 }
 
 .subtitle {
@@ -60,12 +50,14 @@ h1 {
 
 .dining-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
 
 .dining-card {
   cursor: pointer;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .dining-card img {
@@ -109,6 +101,7 @@ mat-card-content {
 
 .rating-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
@@ -158,12 +151,20 @@ mat-card-content {
 
 /* Mobile */
 
-@media (max-width: 600px) {
-  .page {
-    padding: 24px 16px 48px;
-  }
-
+@media (min-width: 576px) {
   .dining-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 992px) {
+  .dining-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .dining-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }

@@ -7,6 +7,10 @@
 
 html {
   height: 100%;
+  --beli-accent: #866d4b;
+  --beli-accent-soft: #f0ebe1;
+  --beli-accent-text: #5d492f;
+  --beli-control-shape: 999px;
   @include mat.theme(
     (
       color: (
@@ -17,6 +21,36 @@ html {
       density: 0,
     )
   );
+  @include mat.button-overrides((
+    filled-container-color: var(--beli-accent),
+    filled-label-text-color: white,
+    filled-container-shape: var(--beli-control-shape),
+    outlined-outline-color: var(--beli-accent),
+    outlined-label-text-color: var(--beli-accent-text),
+    outlined-state-layer-color: var(--beli-accent),
+    outlined-ripple-color: rgba(134, 109, 75, 0.12),
+    outlined-container-shape: var(--beli-control-shape),
+    text-label-text-color: var(--beli-accent-text),
+    text-state-layer-color: var(--beli-accent),
+    text-ripple-color: rgba(134, 109, 75, 0.12),
+    text-container-shape: var(--beli-control-shape),
+    protected-label-text-color: var(--beli-accent-text),
+    protected-state-layer-color: var(--beli-accent),
+    protected-ripple-color: rgba(134, 109, 75, 0.12),
+    protected-container-shape: var(--beli-control-shape),
+    tonal-container-color: var(--beli-accent-soft),
+    tonal-label-text-color: var(--beli-accent-text),
+    tonal-state-layer-color: var(--beli-accent),
+    tonal-ripple-color: rgba(134, 109, 75, 0.12),
+    tonal-container-shape: var(--beli-control-shape),
+  ));
+  @include mat.chips-overrides((
+    container-shape-radius: var(--beli-control-shape),
+    outline-color: var(--beli-accent),
+    label-text-color: var(--beli-accent-text),
+    elevated-selected-container-color: var(--beli-accent-soft),
+    selected-label-text-color: var(--beli-accent-text),
+  ));
 }
 
 body {

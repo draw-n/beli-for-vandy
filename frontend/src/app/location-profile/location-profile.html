@@ -1,12 +1,12 @@
-<div class="detail-page" *ngIf="hall; else notFound">
+<div class="page-layout" *ngIf="hall; else notFound">
   <!-- Main photo -->
   <img *ngIf="hall.image" class="cover-image" [src]="hall.image" [alt]="hall.name" />
 
   <!-- Hall information -->
   <section class="hall-header">
-    <h1>{{ hall.name }}</h1>
+    <h1 class="page-title">{{ hall.name }}</h1>
 
-    <p class="location">
+    <p class="page-description location">
       <mat-icon>location_on</mat-icon>
       {{ hall.location }}
     </p>
@@ -194,11 +194,11 @@
 
 <!-- Not found -->
 <ng-template #notFound>
-  <div class="not-found">
+  <div class="page-layout not-found">
     <mat-icon> restaurant </mat-icon>
 
-    <h2>Location not found</h2>
+    <h1 class="page-title">Location not found</h1>
 
-    <p>We couldn't find that dining spot.</p>
+    <p class="page-description">We couldn't find that dining spot.</p>
   </div>
 </ng-template>

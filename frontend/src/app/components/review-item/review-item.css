@@ -28,6 +28,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .review-user:hover strong {
@@ -43,6 +45,7 @@
 .review-user div {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .review-user span {
@@ -64,6 +67,7 @@
 .review p {
   margin: 16px 0 20px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .favorite-dish-name {
