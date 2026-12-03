@@ -31,6 +31,8 @@ function expiredToken(): string {
 async function register(page: Page, user: TestAccount): Promise<void> {
   page.on('pageerror', (error) => console.error('Browser page error:', error.message));
   await page.goto('/register');
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Delete account' })).toHaveCount(0);
   await page.getByLabel('Username').fill(user.username);
   await page.getByLabel('First name').fill(user.firstName);
   await page.getByLabel('Last name').fill(user.lastName);
@@ -208,4 +210,122 @@ test('Angular completes real account, location, review, friends, and photo HTTP 
   await expect(page.locator('.rating-card .score').nth(2)).toContainText('0');
   await expect(page.locator('.photo-row img')).toHaveCount(0);
 
+});
+
+test('account deletion is authenticated, confirmed, and limited to the current user', async ({ page, request }) => {
+  const owner = account('delete_owner');
+  const other = account('delete_other');
+  const accountsUrl = 'http://127.0.0.1:18000/accounts';
+  const credentials = { email: owner.email, password: owner.password };
+
+  await page.goto('/manage-account');
+  await expect(page).toHaveURL(/\/login\?returnUrl=/);
+
+  const unauthenticatedDelete = await request.delete(accountsUrl, { data: credentials });
+  expect(unauthenticatedDelete.status()).toBe(401);
+  expect(unauthenticatedDelete.headers()['www-authenticate']).toBe('Bearer');
+
+  const expiredDelete = await request.delete(accountsUrl, {
+    data: credentials,
+    headers: { Authorization: `Bearer ${expiredToken()}` },
+  });
+  expect(expiredDelete.status()).toBe(401);
+  expect((await expiredDelete.json()).detail).toBe('Invalid or expired bearer token');
+
+  const invalidDelete = await request.delete(accountsUrl, {
+    data: credentials,
+    headers: { Authorization: 'Bearer invalid-token' },
+  });
+  expect(invalidDelete.status()).toBe(401);
+
+  await register(page, owner);
+  const otherCreated = await request.post(accountsUrl, {
+    data: {
+      username: other.username,
+      first_name: other.firstName,
+      last_name: other.lastName,
+      email: other.email,
+      password: other.password,
+      year_graduation: null,
+      type: 'student',
+      home_city: other.homeCity,
+    },
+  });
+  expect(otherCreated.status()).toBe(201);
+
+  const otherLogin = await request.post(`${accountsUrl}/login`, {
+    data: { username: other.username, password: other.password },
+  });
+  expect(otherLogin.status()).toBe(200);
+  const otherToken = (await otherLogin.json()).access_token as string;
+  const cannotDeleteOwner = await request.delete(accountsUrl, {
+    data: credentials,
+    headers: { Authorization: `Bearer ${otherToken}` },
+  });
+  expect(cannotDeleteOwner.status()).toBe(401);
+  expect((await cannotDeleteOwner.json()).detail).toBe('Invalid email or password');
+
+  const ownerStillExists = await request.post(`${accountsUrl}/login`, {
+    data: { username: owner.username, password: owner.password },
+  });
+  expect(ownerStillExists.status()).toBe(200);
+
+  const ownerLogin = await login(page, owner);
+  const manageLink = page.getByRole('link', { name: 'Manage Account', exact: true });
+  await expect(manageLink).toBeVisible();
+  expect(await page.locator('nav').evaluate((nav) => {
+    const items = Array.from(nav.children);
+    const logoutIndex = items.findIndex((item) => item.matches('button.logout'));
+    const manageIndex = items.findIndex((item) => item.matches('a[routerLink="/manage-account"]'));
+    return manageIndex === logoutIndex + 1;
+  })).toBe(true);
+  await manageLink.click();
+  await expect(page).toHaveURL(/\/manage-account$/);
+  await expect(page.getByLabel('Email')).toHaveValue(owner.email);
+
+  const token = await page.evaluate(() => sessionStorage.getItem('accessToken'));
+  expect(token).toBe(ownerLogin.access_token);
+  let deletionRequests = 0;
+  page.on('request', (browserRequest) => {
+    if (browserRequest.method() === 'DELETE' && new URL(browserRequest.url()).pathname === '/accounts') {
+      deletionRequests += 1;
+    }
+  });
+
+  await page.getByLabel('Password').fill(owner.password);
+  await page.getByRole('button', { name: 'Delete account', exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(deletionRequests).toBe(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('accessToken'))).toBe(token);
+
+  await page.getByLabel('Password').fill('incorrect-password');
+  const wrongPasswordResponsePromise = page.waitForResponse((response) =>
+    response.url().endsWith('/accounts') && response.request().method() === 'DELETE');
+  await page.getByRole('button', { name: 'Delete account', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete permanently' }).click();
+  const wrongPasswordResponse = await wrongPasswordResponsePromise;
+  expect(wrongPasswordResponse.status()).toBe(401);
+  expect(wrongPasswordResponse.request().headers()['authorization']).toBe(`Bearer ${token}`);
+  await expect(page.getByRole('alert')).toHaveText('Invalid email or password');
+  expect(await page.evaluate(() => sessionStorage.getItem('accessToken'))).toBe(token);
+  await expect(page).toHaveURL(/\/manage-account$/);
+
+  await page.getByLabel('Password').fill(owner.password);
+  const deletionResponsePromise = page.waitForResponse((response) =>
+    response.url().endsWith('/accounts') && response.request().method() === 'DELETE');
+  await page.getByRole('button', { name: 'Delete account', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete permanently' }).click();
+  const deletionResponse = await deletionResponsePromise;
+  expect(deletionResponse.status()).toBe(204);
+  expect(deletionResponse.request().headers()['authorization']).toBe(`Bearer ${token}`);
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await page.evaluate(() => sessionStorage.getItem('accessToken'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('currentAccount'))).toBeNull();
+
+  const deletedLogin = await request.post(`${accountsUrl}/login`, {
+    data: { username: owner.username, password: owner.password },
+  });
+  expect(deletedLogin.status()).toBe(401);
 });
