@@ -16,9 +16,13 @@ async def health():
     except Exception:
         db_status = "unreachable"
 
+    commit_sha = (
+        os.environ.get("GIT_SHA")
+        or os.environ.get("VERCEL_GIT_COMMIT_SHA", "unknown")
+    )
     return {
         "status": "ok" if db_status == "reachable" else "degraded",
         "version": APP_VERSION,
-        "commit_sha": os.environ.get("GIT_SHA", "unknown"),
+        "commit_sha": commit_sha,
         "database": db_status,
     }
