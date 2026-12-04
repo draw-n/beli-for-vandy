@@ -1,4 +1,8 @@
 from contextlib import asynccontextmanager
+import json
+import logging
+import time
+import uuid
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exception_handlers import http_exception_handler
@@ -6,6 +10,36 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.exceptions import HTTPException as StarletteHTTPException
 import uvicorn
+
+
+class _JsonFormatter(logging.Formatter):
+    """Formats each log record as a single JSON line."""
+
+    _SKIP = frozenset({
+        "args", "created", "exc_info", "exc_text", "filename", "funcName",
+        "levelname", "levelno", "lineno", "message", "module", "msecs",
+        "msg", "name", "pathname", "process", "processName",
+        "relativeCreated", "stack_info", "thread", "threadName",
+    })
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload: dict = {
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        for key, val in record.__dict__.items():
+            if key not in self._SKIP:
+                payload[key] = val
+        return json.dumps(payload, default=str)
+
+
+_json_handler = logging.StreamHandler()
+_json_handler.setFormatter(_JsonFormatter())
+logging.root.handlers = [_json_handler]
+logging.root.setLevel(logging.INFO)
+
+logger = logging.getLogger(__name__)
 
 from routes.review import router as review_router
 from routes.location import router as location_router
@@ -87,6 +121,28 @@ async def add_security_headers(
     response.headers["Referrer-Policy"] = "no-referrer"
     if request.url.scheme == "https":
         response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return response
+
+
+@app.middleware("http")
+async def log_requests(
+    request: Request,
+    call_next: RequestResponseEndpoint,
+) -> Response:
+    request_id = str(uuid.uuid4())
+    start = time.monotonic()
+    response = await call_next(request)
+    duration_ms = round((time.monotonic() - start) * 1000)
+    logger.info(
+        "http_request",
+        extra={
+            "request_id": request_id,
+            "method": request.method,
+            "path": request.url.path,
+            "status": response.status_code,
+            "duration_ms": duration_ms,
+        },
+    )
     return response
 
 
