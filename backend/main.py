@@ -11,6 +11,25 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.exceptions import HTTPException as StarletteHTTPException
 import uvicorn
 
+from routes.review import router as review_router
+from routes.location import router as location_router
+from routes.follow import router as follow_router
+from routes.health import router as health_router
+from routes.photo import router as photo_router
+from routes.favorite_dish import router as favorite_dish_router
+from routes.moderation import router as moderation_router
+from routes.personal_ranking import router as personal_ranking_router
+
+from routes.user import admin_router, router as user_router
+from controllers.user import UserController
+from controllers.favorite_dish import ensure_favorite_dish_indexes
+from controllers.login_rate_limit import AccountCreationLimiter, LoginAttemptLimiter
+from controllers.moderation import ModerationController
+from controllers.personal_ranking import ensure_personal_ranking_indexes
+from controllers.security_logging import log_security_failure
+from database import client, db
+from settings import get_settings
+
 
 class _JsonFormatter(logging.Formatter):
     """Formats each log record as a single JSON line."""
@@ -40,25 +59,6 @@ logging.root.handlers = [_json_handler]
 logging.root.setLevel(logging.INFO)
 
 logger = logging.getLogger(__name__)
-
-from routes.review import router as review_router
-from routes.location import router as location_router
-from routes.follow import router as follow_router
-from routes.health import router as health_router
-from routes.photo import router as photo_router
-from routes.favorite_dish import router as favorite_dish_router
-from routes.moderation import router as moderation_router
-from routes.personal_ranking import router as personal_ranking_router
-
-from routes.user import admin_router, router as user_router
-from controllers.user import UserController
-from controllers.favorite_dish import ensure_favorite_dish_indexes
-from controllers.login_rate_limit import AccountCreationLimiter, LoginAttemptLimiter
-from controllers.moderation import ModerationController
-from controllers.personal_ranking import ensure_personal_ranking_indexes
-from controllers.security_logging import log_security_failure
-from database import client, db
-from settings import get_settings
 
 
 @asynccontextmanager
