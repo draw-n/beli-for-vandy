@@ -1,0 +1,46 @@
+name: Deploy to staging
+
+# Vercel automatically deploys the main branch on every push (see vercel.json).
+# This workflow runs after the Docker CI/CD workflow completes on main, by which
+# time Vercel is already building.  It polls the staging health endpoint until
+# the new deployment is live, then runs the post-deploy smoke tests.
+# A failing smoke test fails this workflow and blocks production promotion.
+
+on:
+  workflow_run:
+    workflows: ["Docker CI/CD"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  wait-for-staging:
+    name: Wait for staging deploy
+    runs-on: ubuntu-latest
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+
+    steps:
+      - name: Wait for staging to become healthy
+        run: |
+          echo "Waiting for staging to become healthy after Vercel deploy..."
+          for i in $(seq 1 30); do
+            http_code=$(curl -s -o /dev/null -w "%{http_code}" \
+              --max-time 10 \
+              "${{ secrets.STAGING_API_URL }}/health" || echo "000")
+            if [ "$http_code" = "200" ]; then
+              echo "Staging is healthy."
+              exit 0
+            fi
+            echo "  attempt $i/30: HTTP $http_code – retrying in 10 s..."
+            sleep 10
+          done
+          echo "Staging did not become healthy within 5 minutes."
+          exit 1
+
+  smoke-tests:
+    name: Post-deploy smoke tests
+    needs: wait-for-staging
+    uses: ./.github/workflows/smoke-tests.yml
+    secrets: inherit
