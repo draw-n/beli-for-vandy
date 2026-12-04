@@ -1,0 +1,55 @@
+name: Deploy to production
+
+# Triggered by pushing a release tag (v*) or by a manual workflow dispatch.
+# The "production" GitHub Environment requires a reviewer to approve before
+# the deploy step runs, acting as the approval gate described in the spec.
+#
+# Required secrets (repository-level):
+#   VERCEL_PRODUCTION_DEPLOY_HOOK_URL  – Vercel deploy-hook URL for the
+#                                        production project (Settings → Git →
+#                                        Deploy Hooks in the Vercel dashboard).
+#                                        TODO: add once teammate provides the hook URL.
+#   PRODUCTION_API_URL                 – Base URL of the production API, no trailing
+#                                        slash. Set to the production Vercel URL + /api,
+#                                        e.g. https://beli-for-vandy-sigma.vercel.app/api
+#
+# Required GitHub Environment:
+#   production  – configure a required reviewer so the deploy step waits
+#                 for human approval before proceeding.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to production
+    runs-on: ubuntu-latest
+    environment: production   # waits for reviewer approval before proceeding
+
+    steps:
+      - name: Trigger production deploy via Vercel deploy hook
+        run: |
+          curl -f -s -X POST "${{ secrets.VERCEL_PRODUCTION_DEPLOY_HOOK_URL }}"
+
+      - name: Wait for production to become healthy
+        run: |
+          echo "Waiting for production to become healthy..."
+          for i in $(seq 1 30); do
+            http_code=$(curl -s -o /dev/null -w "%{http_code}" \
+              --max-time 10 \
+              "${{ secrets.PRODUCTION_API_URL }}/health" || echo "000")
+            if [ "$http_code" = "200" ]; then
+              echo "Production is healthy."
+              exit 0
+            fi
+            echo "  attempt $i/30: HTTP $http_code – retrying in 10 s..."
+            sleep 10
+          done
+          echo "Production did not become healthy within 5 minutes."
+          exit 1

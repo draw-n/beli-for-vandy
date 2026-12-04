@@ -203,3 +203,9 @@ jobs:
             backend/coverage.xml
             frontend/coverage/
           if-no-files-found: error
+
+  smoke-tests:
+    name: Smoke tests (staging)
+    needs: [quality-gate, security-gate]
+    uses: ./.github/workflows/smoke-tests.yml
+    secrets: inherit
