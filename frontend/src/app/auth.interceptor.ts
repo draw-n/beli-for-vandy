@@ -14,7 +14,9 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
 
   return next(authorizedRequest).pipe(
     catchError((error: unknown) => {
-      if (error instanceof HttpErrorResponse && error.status === 401) {
+      const isInvalidBearerToken = error instanceof HttpErrorResponse
+        && error.error?.detail === 'Invalid or expired bearer token';
+      if (error instanceof HttpErrorResponse && error.status === 401 && isInvalidBearerToken) {
         auth.clearSession();
         if (!router.url.startsWith('/login') && !router.url.startsWith('/register')) {
           void router.navigate(['/login'], { queryParams: { reason: 'session-expired' } });

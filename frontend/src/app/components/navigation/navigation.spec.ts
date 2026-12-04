@@ -40,6 +40,9 @@ describe('Navigation', () => {
       const logout = fixture.nativeElement.querySelector('button.logout');
       expect(logout?.textContent).toContain('Logout');
       expect(logout?.querySelector('mat-icon')?.textContent).toContain('logout');
+      const manageAccount = fixture.nativeElement.querySelector('a[routerLink="/manage-account"]');
+      expect(manageAccount?.textContent).toContain('Manage Account');
+      expect(logout?.nextElementSibling).toBe(manageAccount);
       expect(fixture.nativeElement.querySelector('a[routerLink="/admin"]')).toBeNull();
       expect(Boolean(fixture.nativeElement.querySelector('a[routerLink="/moderation"]')))
         .toBe(role !== 'user');
@@ -69,5 +72,12 @@ describe('Navigation', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('nav')).toBeNull();
+  });
+
+  it('does not show Manage Account to guests', () => {
+    const fixture = TestBed.createComponent(Navigation);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('a[routerLink="/manage-account"]')).toBeNull();
   });
 });
