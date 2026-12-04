@@ -1,5 +1,23 @@
 # Security scan and remediation results
 
+## Photo upload request bounds and incomplete GridFS cleanup — local verification, 2026-12-03
+
+This verification was run in the isolated `sara/photo-limits` worktree based on
+`origin/main` at `bce9d47`. No shared or production database was accessed.
+
+| Check | Result |
+| --- | --- |
+| Focused photo tests (`test_photos.py`, `test_photo_storage.py`, `test_photo_cleanup.py`) | 55 passed. |
+| Complete backend tests and coverage gate | 188 passed, 1 skipped (requires real MongoDB); 77.19% combined coverage, above the 70% gate. |
+| Ruff (`ruff check backend`) | Passed. |
+| pip-audit (`backend/requirements-dev.txt`) | No known vulnerabilities found. |
+| npm audit (`--omit=dev --audit-level=high`) | 0 vulnerabilities found. |
+| Semgrep and full-history Gitleaks | Not run locally; the pinned hosted Security gate will report their results on the PR. |
+
+The real-MongoDB test was skipped; all photo regression tests use isolated
+in-memory MongoDB/GridFS substitutes. Deployment proxy and ASGI request buffering
+are outside the application tests and still require deployment-specific limits.
+
 ## Latest local verification after integrating `origin/main` — 2026-11-11
 
 This verification was run on the merged working tree combining PR branch

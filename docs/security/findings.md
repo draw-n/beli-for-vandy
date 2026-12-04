@@ -5,6 +5,41 @@ claim that every advisory is exploitable in Beli. The package audit results
 were checked against the current dependency paths and application calls. The
 secret alert is documented without its matched value.
 
+## Photo upload request boundary and interrupted GridFS writes — OWASP A06:2025
+
+This review found two confirmed design gaps in the photo upload path. The
+existing authentication, image validation, and review-attachment controls
+remain in place; these findings concern request resource bounds and failed
+storage writes.
+
+| Finding | Severity | Evidence before this change | Remediation and regression evidence |
+| --- | --- | --- | --- |
+| Multipart request body was not bounded before parsing | Medium | `POST /photos/` accepted a FastAPI `UploadFile`. FastAPI/Starlette parsed multipart form data and spooled file parts before the handler called `file.read(MAX_UPLOAD_BYTES + 1)`. Starlette's `max_part_size` check applies to non-file fields, not uploaded file parts. A valid authenticated user could send a chunked body larger than the 5 MB file limit and consume proxy/server temporary storage before receiving the 413. | `PhotoUploadRoute` now caps the raw request body at the 5 MB file limit plus 64 KB multipart overhead, checks `Content-Length` early, and counts streamed bytes when that header is absent. `backend/tests/test_photos.py::test_upload_rejects_chunked_request_over_raw_body_limit_before_form_processing` exercises an oversized chunked multipart request. |
+| Failed GridFS uploads could leave untracked chunks | Medium | `store_photo()` streamed bytes directly to `upload_from_stream_with_id()` without cleanup on failure. GridFS can write chunks before the `photos.files` document is finalized. The orphan scanner enumerates `photos.files`, so chunks with no file record were invisible to it. | `store_photo()` now attempts `GridFSBucket.delete(photo_id)` after any failed or cancelled write. GridFS removes chunks before raising `NoFile` when the file record was never finalized; that outcome is treated as successful cleanup. Cleanup failures are logged while the original upload error is re-raised. `backend/tests/test_photo_storage.py::test_failed_gridfs_upload_removes_partial_chunks` simulates that case. |
+
+### Existing safeguards before this PR
+
+- `POST /photos/` requires a valid bearer identity and stores that user's UUID.
+- The image processor rejects empty, corrupt, animated, and unsupported images;
+  caps each file at 5 MB and decoded pixels at 40 million; resizes to 1600 px;
+  and strips metadata during re-encoding.
+- Review attachments are capped at three photos, checked for owner identity,
+  and protected against concurrent reuse with atomic claims.
+- Pending photos are private. Manual orphan cleanup is dry-run by default,
+  requires an explicit database-name confirmation for deletion, waits 24 hours,
+  and rechecks references under an atomic claim.
+
+### Remaining limitations
+
+The app does not impose a per-account photo-upload rate or daily storage quota.
+The 5 MB request bound limits the cost of an individual request, but does not
+prevent repeated uploads by an authenticated account. Orphan cleanup remains a
+manual operational task for completed pending uploads; it is not scheduled.
+Deployment proxies and ASGI servers can buffer request bytes before the
+application receives them, so deployment-specific body-size and timeout limits
+should also be configured. No shared or production database was used for this
+review or its regression tests.
+
 ## Targeted npm dependency update on `sara/dependency-security-updates`
 
 The current lockfile audit after the approved patch updates completed with 28
