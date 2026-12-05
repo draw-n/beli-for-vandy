@@ -16,11 +16,9 @@ RUN groupadd --system app \
     && useradd --system --gid app --home-dir /app app
 
 COPY --from=builder /install /usr/local
-COPY --chown=app:app config/ ./config/
 COPY --chown=app:app controllers/ ./controllers/
 COPY --chown=app:app models/ ./models/
 COPY --chown=app:app routes/ ./routes/
-COPY --chown=app:app utils/ ./utils/
 COPY --chown=app:app database.py main.py settings.py ./
 
 USER app
