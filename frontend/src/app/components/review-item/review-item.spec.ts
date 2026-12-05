@@ -78,8 +78,7 @@ describe('Reusable review item', () => {
   });
 
   it('suppresses user actions for moderation reviews', () => {
-    sessionStorage.setItem('currentAccount', JSON.stringify({ uuid: 'moderator' }));
-    sessionStorage.setItem('accessToken', 'signed-token');
+    authenticate(TestBed.inject(AuthService), { uuid: 'moderator', role: 'moderator' });
     const fixture = TestBed.createComponent(ReviewItem);
     fixture.componentRef.setInput('review', { ...review, photoIds: ['photo-1'] });
     fixture.componentRef.setInput('moderationView', true);
