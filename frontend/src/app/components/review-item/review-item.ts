@@ -14,6 +14,8 @@ import { ReportReviewDialog } from '../report-review-dialog/report-review-dialog
 import { ModerationApi } from '../../api/moderation.api';
 import { AuthService } from '../../auth.service';
 import { FavoriteDishesStore } from '../../favorite-dishes/favorite-dishes.store';
+import { ReviewApi } from '../../api/review.api';
+import type { ReviewResponse } from '../../types/review';
 
 @Component({
   selector: 'app-review-item',
@@ -27,6 +29,7 @@ export class ReviewItem implements OnInit {
   readonly favorites = inject(FavoriteDishesStore);
   private readonly moderationApi = inject(ModerationApi, { optional: true });
   private readonly auth = inject(AuthService);
+  private readonly reviewApi = inject(ReviewApi);
   @Input({ required: true }) review!: Review;
   @Input() authorName = '';
   @Input() locationName = '';
@@ -41,6 +44,9 @@ export class ReviewItem implements OnInit {
   @Output() editRequested = new EventEmitter<Review>();
   @Output() photoSelectionChanged = new EventEmitter<string>();
   favoriteError = '';
+  reactionError = '';
+  commentText = '';
+  reactionBusy = false;
 
   ngOnInit(): void {
     if (this.canFavoriteDishes && this.validFavoriteDishes.length) {
@@ -64,6 +70,59 @@ export class ReviewItem implements OnInit {
 
   get canReport(): boolean {
     return !this.moderationView && this.auth.isAuthenticated;
+  }
+
+  get canReact(): boolean {
+    return !this.moderationView && this.auth.isAuthenticated;
+  }
+
+  toggleLike(): void {
+    if (!this.canReact || this.reactionBusy) return;
+    this.reactionError = '';
+    this.reactionBusy = true;
+    this.reviewApi.setLike(this.review.uuid, !this.review.likedByMe).subscribe({
+      next: (response) => this.updateReactions(response),
+      error: () => {
+        this.reactionBusy = false;
+        this.reactionError = 'Could not update your like. Please try again.';
+      },
+      complete: () => this.reactionBusy = false,
+    });
+  }
+
+  addComment(event: Event): void {
+    event.preventDefault();
+    const text = this.commentText.trim();
+    if (!this.canReact || !text || this.reactionBusy) return;
+    this.reactionError = '';
+    this.reactionBusy = true;
+    this.reviewApi.addComment(this.review.uuid, text).subscribe({
+      next: (response) => {
+        this.updateReactions(response);
+        this.commentText = '';
+      },
+      error: () => {
+        this.reactionBusy = false;
+        this.reactionError = 'Could not add your comment. Please try again.';
+      },
+      complete: () => this.reactionBusy = false,
+    });
+  }
+
+  private updateReactions(response: ReviewResponse): void {
+    this.review = {
+      ...this.review,
+      likeCount: response.like_count ?? 0,
+      likedByMe: response.liked_by_me ?? false,
+      comments: (response.comments ?? []).map((comment) => ({
+        uuid: comment.uuid,
+        userId: comment.user_id,
+        username: comment.username,
+        text: comment.text,
+        createdAt: new Date(comment.created_at),
+      })),
+    };
+    this.reactionBusy = false;
   }
 
   photoUrl(photoId: string): string {

@@ -1,8 +1,8 @@
 from datetime import datetime
 from enum import Enum
-from typing import Optional
+from typing import Annotated, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from models.dish_name import capitalize_initial
 
@@ -57,8 +57,23 @@ class ReviewUpdate(BaseModel):
         return [capitalize_initial(dish.strip()) for dish in dishes]
 
 
+class ReviewCommentCreate(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class ReviewCommentResponse(BaseModel):
+    uuid: str
+    user_id: str
+    username: str
+    text: str
+    created_at: datetime
+
+
 class ReviewResponse(ReviewBase):
     uuid: str
+    like_count: int = 0
+    liked_by_me: bool = False
+    comments: list[ReviewCommentResponse] = Field(default_factory=list)
 
 
 class ReviewFeedResponse(BaseModel):
