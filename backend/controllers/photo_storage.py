@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from io import BytesIO
+import logging
 import secrets
 import warnings
 from typing import Any
@@ -13,6 +14,9 @@ from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 from gridfs.errors import NoFile
 
 import database
+
+
+logger = logging.getLogger(__name__)
 
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
@@ -202,12 +206,25 @@ async def store_photo(
     if owner_uuid is not None:
         metadata["owner_uuid"] = owner_uuid
 
-    await _photo_bucket(bucket).upload_from_stream_with_id(
-        photo_id,
-        f"{photo_id}.{photo.extension}",
-        BytesIO(photo.data),
-        metadata=metadata,
-    )
+    photo_bucket = _photo_bucket(bucket)
+    try:
+        await photo_bucket.upload_from_stream_with_id(
+            photo_id,
+            f"{photo_id}.{photo.extension}",
+            BytesIO(photo.data),
+            metadata=metadata,
+        )
+    except BaseException:
+        try:
+            # GridFS can have written chunks before a failed stream creates its
+            # files record. delete() removes chunks even when that record is absent.
+            await photo_bucket.delete(photo_id)
+        except NoFile:
+            # GridFS removes the chunks before reporting that no files record exists.
+            pass
+        except Exception:
+            logger.exception("Could not clean up incomplete GridFS photo upload %s", photo_id)
+        raise
     return photo_id
 
 
