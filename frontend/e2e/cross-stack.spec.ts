@@ -47,7 +47,8 @@ async function register(page: Page, user: TestAccount): Promise<void> {
   const responseBody = await registrationResponse.json();
   expect(registrationResponse.status(), JSON.stringify(responseBody)).toBe(201);
   expect(responseBody.username).toBe(user.username);
-  await expect(page).toHaveURL(/\/locations$/);
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await page.evaluate(() => sessionStorage.getItem('accessToken'))).toBeNull();
 }
 
 async function login(page: Page, user: TestAccount): Promise<{ uuid: string }> {
@@ -81,7 +82,6 @@ test('Angular completes real account, location, review, friends, and photo HTTP 
   await register(page, first);
 
   // Login failure is a real request to FastAPI and should keep the user on login.
-  await page.goto('/login');
   await page.getByLabel('Username').fill(first.username);
   await page.getByLabel('Password').fill('incorrect-password');
   const badLoginResponsePromise = page.waitForResponse((r) => r.url().endsWith('/accounts/login') && r.request().method() === 'POST');

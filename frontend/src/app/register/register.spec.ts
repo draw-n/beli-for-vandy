@@ -49,7 +49,7 @@ describe('Register', () => {
     expect(component.createMessage).toBe('Account created for commodore.');
     expect(component.creating).toBe(false);
     expect(component.createRequest.username).toBe('');
-    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/locations']);
+    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/login']);
   });
 
   it('shows an API error when account creation fails', () => {
@@ -61,6 +61,7 @@ describe('Register', () => {
     );
     expect(component.createMessage).toBe('Username already exists');
     expect(component.creating).toBe(false);
+    expect(TestBed.inject(Router).navigate).not.toHaveBeenCalled();
   });
 
   it('keeps account deletion off the registration page', () => {
