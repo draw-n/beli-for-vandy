@@ -220,7 +220,8 @@ test('session restore and logout stay consistent across tabs', async ({ page }) 
   await secondTab.goto('/locations');
   await expect(secondTab.getByRole('link', { name: 'Profile', exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Logout', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('button', { name: 'Logout', exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(secondTab).toHaveURL(/\/login$/);
   await expect(secondTab.getByText('Your session expired. Please log in again.')).toBeVisible();
