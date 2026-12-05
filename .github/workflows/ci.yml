@@ -121,6 +121,12 @@ jobs:
       - name: Install backend dependencies
         run: python -m pip install --requirement backend/requirements-dev.txt
 
+      - name: Generate API documentation
+        run: python scripts/export_openapi.py
+
+      - name: Verify API documentation is committed
+        run: git diff --exit-code -- docs/api/openapi.json
+
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
