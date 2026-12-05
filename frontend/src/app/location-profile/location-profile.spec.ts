@@ -166,6 +166,89 @@ describe('Location review ownership menu', () => {
     http.verify();
   });
 
+  it('lets a signed-in user follow a review author directly from the card', async () => {
+    sessionStorage.setItem('currentAccount', JSON.stringify({ uuid: 'me' }));
+    TestBed.configureTestingModule({
+      imports: [LocationProfile],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: { paramMap: convertToParamMap({ id: 'hall' }) },
+          },
+        },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(LocationProfile);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('http://localhost:8000/locations/hall').flush({
+      uuid: 'hall',
+      name: 'Commons',
+      address: 'Campus',
+    });
+    http.expectOne('http://localhost:8000/reviews/?location_id=hall').flush([
+      {
+        uuid: 'review-me',
+        user_id: 'me',
+        location_id: 'hall',
+        rating: 8,
+        note: 'My review',
+        meal_type: 'Lunch',
+        created_at: '2026-01-01',
+        updated_at: '2026-01-01',
+      },
+      {
+        uuid: 'review-author',
+        user_id: 'author',
+        location_id: 'hall',
+        rating: 9,
+        note: 'Great food',
+        meal_type: 'Dinner',
+        created_at: '2026-01-02',
+        updated_at: '2026-01-02',
+      },
+    ]);
+    http.expectOne('http://localhost:8000/accounts/public').flush([
+      { uuid: 'author', first_name: 'Ava', last_name: 'Martin' },
+    ]);
+    http.expectOne('http://localhost:8000/follows/').flush([]);
+
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.querySelector('[aria-label="Follow Ava Martin"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[aria-label="Follow me"]')).toBeNull();
+
+    (fixture.nativeElement.querySelector('[aria-label="Follow Ava Martin"]') as HTMLButtonElement).click();
+    const followRequest = http.expectOne('http://localhost:8000/follows/');
+    expect(followRequest.request.method).toBe('POST');
+    expect(followRequest.request.body).toEqual(expect.objectContaining({
+      from_user_id: 'me',
+      to_user_id: 'author',
+      is_mutual: false,
+    }));
+    followRequest.flush({
+      uuid: 'follow-author',
+      from_user_id: 'me',
+      to_user_id: 'author',
+      is_mutual: false,
+      created_at: '2026-01-03T00:00:00Z',
+    });
+
+    fixture.detectChanges();
+    const followingButton = fixture.nativeElement.querySelector(
+      '[aria-label="Following Ava Martin"]'
+    ) as HTMLButtonElement;
+    expect(followingButton.textContent).toContain('Following');
+    expect(followingButton.disabled).toBe(true);
+    expect(fixture.componentInstance.hall!.friendRating).toBe(9);
+    http.verify();
+  });
+
   it('returns zeroed rating buckets when there are no reviews', async () => {
     TestBed.configureTestingModule({
       imports: [LocationProfile],

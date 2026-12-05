@@ -5,6 +5,7 @@ import { apiBaseUrl } from '../api/api-base-url';
 import type { LocationDetails, LocationResponse } from '../types/location';
 import { locationCoverImage } from '../types/location-cover-image';
 import type { Review, ReviewResponse } from '../types/review';
+import type { FollowResponse } from '../types/follow';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectorRef, Component, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -54,6 +55,10 @@ export class LocationProfile {
   private readonly followApi = inject(FollowApi);
   private currentUserId: string | null = null;
   private followedUserIds = new Set<string>();
+  private incomingFollows = new Map<string, FollowResponse>();
+  readonly pendingFollowUserIds = new Set<string>();
+  followActionErrorUserId = '';
+  followActionError = '';
   private followsLoaded = false;
 
   authorNames: Record<string, string> = {};
@@ -211,13 +216,90 @@ export class LocationProfile {
             .filter((follow) => follow.from_user_id === this.currentUserId)
             .map((follow) => follow.to_user_id)
         );
+        this.incomingFollows = new Map(
+          follows
+            .filter((follow) => follow.to_user_id === this.currentUserId)
+            .map((follow) => [follow.from_user_id, follow])
+        );
         this.followsLoaded = true;
         this.updateFriendRating();
       },
       error: () => {
         this.followedUserIds.clear();
+        this.incomingFollows.clear();
         this.followsLoaded = true;
         this.updateFriendRating();
+      },
+    });
+  }
+
+  canFollowReviewAuthor(userId: string): boolean {
+    return this.followsLoaded && this.currentUserId !== null && userId !== this.currentUserId;
+  }
+
+  isFollowingReviewAuthor(userId: string): boolean {
+    return this.followedUserIds.has(userId);
+  }
+
+  isFollowPending(userId: string): boolean {
+    return this.pendingFollowUserIds.has(userId);
+  }
+
+  followErrorFor(userId: string): string {
+    return this.followActionErrorUserId === userId ? this.followActionError : '';
+  }
+
+  followReviewAuthor(userId: string): void {
+    if (
+      !this.currentUserId ||
+      userId === this.currentUserId ||
+      this.followedUserIds.has(userId) ||
+      this.pendingFollowUserIds.has(userId)
+    ) {
+      return;
+    }
+
+    this.pendingFollowUserIds.add(userId);
+    this.followActionErrorUserId = '';
+    this.followActionError = '';
+    const incomingFollow = this.incomingFollows.get(userId);
+
+    this.followApi.create({
+      from_user_id: this.currentUserId,
+      to_user_id: userId,
+      is_mutual: Boolean(incomingFollow),
+      created_at: new Date().toISOString(),
+    }).subscribe({
+      next: () => {
+        this.followedUserIds.add(userId);
+        this.updateFriendRating();
+
+        if (!incomingFollow) {
+          this.pendingFollowUserIds.delete(userId);
+          this.changeDetector.markForCheck();
+          return;
+        }
+
+        this.followApi.update(incomingFollow.uuid, { is_mutual: true }).subscribe({
+          next: (updatedFollow) => {
+            this.incomingFollows.set(userId, updatedFollow);
+            this.pendingFollowUserIds.delete(userId);
+            this.changeDetector.markForCheck();
+          },
+          error: () => {
+            this.pendingFollowUserIds.delete(userId);
+            this.followActionErrorUserId = userId;
+            this.followActionError = 'You are following this person, but the mutual status could not be updated.';
+            this.changeDetector.markForCheck();
+          },
+        });
+
+      },
+      error: () => {
+        this.pendingFollowUserIds.delete(userId);
+        this.followActionErrorUserId = userId;
+        this.followActionError = 'Could not follow this person. Please try again.';
+        this.changeDetector.markForCheck();
       },
     });
   }
