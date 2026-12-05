@@ -7,7 +7,7 @@ from httpx import ASGITransport, AsyncClient
 from motor.motor_asyncio import AsyncIOMotorClient
 
 import database
-from controllers.auth import session_cookie_name
+from auth_helpers import session_headers_for_token
 from controllers.session import SessionController
 from main import app
 from models.user import AccountStatus, UserRole, UserType
@@ -46,6 +46,7 @@ async def test_create_review_persists_to_real_mongodb(monkeypatch):
     monkeypatch.setattr(database, "sessions_collection", sessions_collection)
     monkeypatch.setenv("APP_ENVIRONMENT", "development")
     monkeypatch.setenv("SESSION_COOKIE_SECURE", "false")
+    monkeypatch.setenv("CORS_ORIGINS", '["http://localhost:4200"]')
     get_settings.cache_clear()
 
     user_id = f"integration-user-{uuid4()}"
@@ -78,9 +79,7 @@ async def test_create_review_persists_to_real_mongodb(monkeypatch):
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             response = await client.post(
                 "/reviews/",
-                headers={
-                    "Cookie": f"{session_cookie_name()}={session_token}",
-                },
+                headers=session_headers_for_token(session_token),
                 json={
                     "user_id": user_id,
                     "location_id": location_id,
@@ -92,7 +91,7 @@ async def test_create_review_persists_to_real_mongodb(monkeypatch):
                 },
             )
 
-        assert response.status_code == 200
+        assert response.status_code == 200, response.text
         review_id = response.json()["uuid"]
 
         stored_review = await reviews_collection.find_one({"uuid": review_id})
