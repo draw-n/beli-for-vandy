@@ -14,7 +14,12 @@ from controllers.photo_storage import (
     release_photo_claim,
 )
 
-from models.review import ReviewCreate, ReviewUpdate, ReviewFeedResponse
+from models.review import (
+    ReviewCommentCreate,
+    ReviewCreate,
+    ReviewFeedResponse,
+    ReviewUpdate,
+)
 from models.user import StoredUser, UserRole
 
 
@@ -33,6 +38,15 @@ def _validate_photo_id_list(photo_ids: list[str] | None) -> list[str]:
     if len(photo_ids) != len(set(photo_ids)):
         raise HTTPException(status_code=422, detail="Duplicate photo IDs are not allowed.")
     return photo_ids
+
+
+def _review_response(review: dict[str, Any], current_user_id: str | None = None) -> dict[str, Any]:
+    review.pop("_id", None)
+    liked_by = review.pop("liked_by", [])
+    review["like_count"] = len(liked_by) if isinstance(liked_by, list) else 0
+    review["liked_by_me"] = current_user_id in liked_by if current_user_id else False
+    review.setdefault("comments", [])
+    return review
 
 
 async def _claim_photo_ids(photo_ids: list[str], bucket: Any | None) -> list[str]:
@@ -110,6 +124,8 @@ async def create_review(
     review_data["moderation_status"] = "needs_review"
     review_data["moderated_at"] = None
     review_data["moderated_by"] = None
+    review_data["liked_by"] = []
+    review_data["comments"] = []
 
     photo_ids = review_data.get("photo_ids")
     if photo_ids:
@@ -130,7 +146,11 @@ async def create_review(
     return review_data
 
 
-async def get_reviews(location_id: str | None = None, user_id: str | None = None):
+async def get_reviews(
+    location_id: str | None = None,
+    user_id: str | None = None,
+    current_user_id: str | None = None,
+):
     reviews = []
 
     query = {
@@ -145,8 +165,7 @@ async def get_reviews(location_id: str | None = None, user_id: str | None = None
     cursor = database.reviews_collection.find(query)
 
     async for review in cursor:
-        review.pop("_id", None)
-        reviews.append(review)
+        reviews.append(_review_response(review, current_user_id))
 
     return reviews
 
@@ -205,8 +224,7 @@ async def get_friend_feed(
     )
     reviews = []
     async for review in reviews_cursor:
-        review.pop("_id", None)
-        reviews.append(review)
+        reviews.append(_review_response(review, current_user.uuid))
 
     has_more = len(reviews) > page_size
     return ReviewFeedResponse(
@@ -215,7 +233,7 @@ async def get_friend_feed(
     )
 
 
-async def get_review(review_id: str):
+async def get_review(review_id: str, current_user_id: str | None = None):
     review = await database.reviews_collection.find_one({
         "uuid": review_id,
         "visibility": {"$nin": ["hidden", "removed"]},
@@ -227,9 +245,53 @@ async def get_review(review_id: str):
             detail="Review not found"
         )
 
-    review.pop("_id", None)
+    return _review_response(review, current_user_id)
 
-    return review
+
+async def set_review_like(
+    review_id: str,
+    current_user: StoredUser,
+    liked: bool,
+):
+    update = (
+        {"$addToSet": {"liked_by": current_user.uuid}}
+        if liked
+        else {"$pull": {"liked_by": current_user.uuid}}
+    )
+    result = await database.reviews_collection.update_one(
+        {
+            "uuid": review_id,
+            "visibility": {"$nin": ["hidden", "removed"]},
+        },
+        update,
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Review not found")
+    return await get_review(review_id, current_user.uuid)
+
+
+async def create_review_comment(
+    review_id: str,
+    comment: ReviewCommentCreate,
+    current_user: StoredUser,
+):
+    comment_data = {
+        "uuid": str(uuid4()),
+        "user_id": current_user.uuid,
+        "username": current_user.username,
+        "text": comment.text,
+        "created_at": datetime.now(timezone.utc),
+    }
+    result = await database.reviews_collection.update_one(
+        {
+            "uuid": review_id,
+            "visibility": {"$nin": ["hidden", "removed"]},
+        },
+        {"$push": {"comments": comment_data}},
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Review not found")
+    return await get_review(review_id, current_user.uuid)
 
 
 async def update_review(
@@ -290,7 +352,7 @@ async def update_review(
 
             for photo_id in new_photo_ids:
                 await mark_photo_attached(photo_id, bucket=bucket)
-            return await get_review(review_id)
+            return await get_review(review_id, current_user_id)
         finally:
             await _release_photo_ids(claimed, bucket)
 
@@ -303,7 +365,7 @@ async def update_review(
     )
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Review not found")
-    return await get_review(review_id)
+    return await get_review(review_id, current_user_id)
 
 
 async def delete_review(

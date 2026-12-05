@@ -97,6 +97,15 @@ export class Profile {
             updatedAt: new Date(review.updated_at),
             photoIds: review.photo_ids ?? [],
             favoriteDishes: review.favorite_dishes ?? [],
+            likeCount: review.like_count ?? 0,
+            likedByMe: review.liked_by_me ?? false,
+            comments: (review.comments ?? []).map((comment) => ({
+              uuid: comment.uuid,
+              userId: comment.user_id,
+              username: comment.username,
+              text: comment.text,
+              createdAt: new Date(comment.created_at),
+            })),
           }));
 
           this.loadLocationNames();

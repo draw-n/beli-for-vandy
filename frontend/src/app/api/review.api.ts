@@ -42,6 +42,22 @@ export class ReviewApi {
     });
   }
 
+  setLike(id: string, liked: boolean) {
+    const url = `${apiBaseUrl}/reviews/${encodeURIComponent(id)}/likes`;
+    const headers = this.authHeaders(true);
+    return liked
+      ? this.http.put<ReviewResponse>(url, null, { headers })
+      : this.http.delete<ReviewResponse>(url, { headers });
+  }
+
+  addComment(id: string, text: string) {
+    return this.http.post<ReviewResponse>(
+      `${apiBaseUrl}/reviews/${encodeURIComponent(id)}/comments`,
+      { text },
+      { headers: this.authHeaders(true) },
+    );
+  }
+
   create(request: ReviewCreateRequest) {
     return this.http.post<ReviewResponse>(`${apiBaseUrl}/reviews/`, request, {
       headers: this.authHeaders(request.photo_ids.length > 0),

@@ -95,6 +95,32 @@ describe('ReviewApi HTTP contract', () => {
     request.flush({ message: 'Review deleted successfully' });
   });
 
+  it('sends authenticated like and unlike requests for encoded review IDs', () => {
+    sessionStorage.setItem('accessToken', 'signed-token');
+    api.setLike('review/1', true).subscribe();
+    const like = http.expectOne(`${apiBaseUrl}/reviews/review%2F1/likes`);
+    expect(like.request.method).toBe('PUT');
+    expect(like.request.headers.get('Authorization')).toBe('Bearer signed-token');
+    like.flush({ uuid: 'review/1' });
+
+    api.setLike('review/1', false).subscribe();
+    const unlike = http.expectOne(`${apiBaseUrl}/reviews/review%2F1/likes`);
+    expect(unlike.request.method).toBe('DELETE');
+    expect(unlike.request.headers.get('Authorization')).toBe('Bearer signed-token');
+    unlike.flush({ uuid: 'review/1' });
+  });
+
+  it('posts authenticated comments', () => {
+    sessionStorage.setItem('accessToken', 'signed-token');
+    api.addComment('review-1', 'Nice meal').subscribe();
+
+    const request = http.expectOne(`${apiBaseUrl}/reviews/review-1/comments`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ text: 'Nice meal' });
+    expect(request.request.headers.get('Authorization')).toBe('Bearer signed-token');
+    request.flush({ uuid: 'review-1' });
+  });
+
   it('uploads multipart photo data with bearer authentication', () => {
     sessionStorage.setItem('accessToken', 'signed-token');
     const file = new File(['food image'], 'food.png', { type: 'image/png' });
