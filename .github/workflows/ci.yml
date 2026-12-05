@@ -77,6 +77,10 @@ jobs:
       - name: Scan complete Git history for secrets
         if: ${{ !cancelled() }}
         uses: docker://ghcr.io/gitleaks/gitleaks@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: safe.directory
+          GIT_CONFIG_VALUE_0: /github/workspace
         with:
           args: git --redact=100 --log-opts=--all .
 
@@ -203,3 +207,9 @@ jobs:
             backend/coverage.xml
             frontend/coverage/
           if-no-files-found: error
+
+  smoke-tests:
+    name: Smoke tests (staging)
+    needs: [quality-gate, security-gate]
+    uses: ./.github/workflows/smoke-tests.yml
+    secrets: inherit

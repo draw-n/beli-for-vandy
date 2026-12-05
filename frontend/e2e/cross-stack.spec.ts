@@ -110,12 +110,16 @@ test('Angular completes real account, location, review, friends, and photo HTTP 
   await page.getByLabel('Search people').fill(second.firstName);
   await expect(page.getByText(`${second.firstName} ${second.lastName}`)).toBeVisible();
   await page.getByRole('button', { name: 'Follow', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Following', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No people found' })).toBeVisible();
   const follows = await request.get('http://127.0.0.1:18000/follows/');
   const relationships = await follows.json();
   expect(relationships).toHaveLength(1);
   expect(relationships[0].from_user_id).toBe(firstLogin.uuid);
+  await page.getByRole('button', { name: /Friends/ }).click();
+  await expect(page.getByRole('button', { name: 'Following', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Following', exact: true }).click();
+  await page.getByRole('button', { name: 'Discover', exact: true }).click();
+  await page.getByLabel('Search people').fill(second.firstName);
   await expect(page.getByRole('button', { name: 'Follow', exact: true })).toBeVisible();
   expect((await (await request.get('http://127.0.0.1:18000/follows/')).json())).toHaveLength(0);
   await page.getByRole('link', { name: 'Dining', exact: true }).click();

@@ -232,6 +232,11 @@ It requires `Authorization: Bearer <access_token>` and stores the authenticated
 account UUID as GridFS owner metadata. Uploads remain private and pending until a
 saved review references their photo ID. Existing image processing applies the 5 MB
 upload limit, decoded-pixel limit, resizing, metadata removal, and optimization.
+The complete multipart request is also capped at 5 MB plus 64 KB of multipart
+overhead before the request parser can spool file parts. The file itself still has
+the independent 5 MB limit. Failed GridFS writes attempt to remove partial chunks;
+the existing manual orphan cleanup remains available for older or otherwise
+unreferenced completed uploads.
 The response is `{"uuid":"<photo-id>"}`. GridFS retains the photo ID, owner UUID,
 and upload timestamp for future reference.
 
