@@ -9,6 +9,7 @@ import database
 from auth_helpers import session_cookie_headers, session_headers_for_token
 from main import app
 from routes.photo import get_photo_bucket
+from routes.photo import MAX_UPLOAD_REQUEST_BYTES
 from settings import get_settings
 from gridfs.errors import NoFile
 
@@ -157,6 +158,62 @@ async def test_upload_rejects_invalid_and_oversized_images(photo_api):
 
     assert invalid.status_code == 400
     assert oversized.status_code == 413
+
+
+@pytest.mark.asyncio
+async def test_upload_rejects_chunked_request_over_raw_body_limit_before_form_processing(
+    photo_api,
+):
+    client, bucket = photo_api
+    boundary = "bounded-photo-upload"
+    headers = {
+        **session_cookie_headers(),
+        "Content-Type": f"multipart/form-data; boundary={boundary}",
+    }
+    prefix = (
+        f"--{boundary}\r\n"
+        'Content-Disposition: form-data; name="file"; filename="large.jpg"\r\n'
+        "Content-Type: image/jpeg\r\n\r\n"
+    ).encode()
+    suffix = f"\r\n--{boundary}--\r\n".encode()
+
+    async def request_body():
+        yield prefix
+        remaining = MAX_UPLOAD_REQUEST_BYTES + 1
+        chunk = b"x" * (64 * 1024)
+        while remaining:
+            part = chunk[:remaining]
+            yield part
+            remaining -= len(part)
+        yield suffix
+
+    response = await client.post(
+        "/photos/",
+        headers=headers,
+        content=request_body(),
+    )
+
+    assert response.status_code == 413
+    assert response.json()["detail"] == "Upload request exceeds the maximum allowed size."
+    assert bucket.files == {}
+
+
+@pytest.mark.asyncio
+async def test_upload_rejects_declared_request_size_before_reading_body(photo_api):
+    client, bucket = photo_api
+    response = await client.post(
+        "/photos/",
+        headers={
+            **session_cookie_headers(),
+            "Content-Type": "multipart/form-data; boundary=unused",
+            "Content-Length": str(MAX_UPLOAD_REQUEST_BYTES + 1),
+        },
+        content=b"",
+    )
+
+    assert response.status_code == 413
+    assert response.json()["detail"] == "Upload request exceeds the maximum allowed size."
+    assert bucket.files == {}
 
 
 @pytest.mark.asyncio

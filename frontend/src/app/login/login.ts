@@ -28,11 +28,11 @@ import { MatInputModule } from '@angular/material/input';
 })
 export class LoginComponent {
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly accountApi = inject(AccountApi);
   private readonly changeDetector = inject(ChangeDetectorRef);
   readonly auth = inject(AuthService);
   private readonly authSession = inject(AuthSessionService);
-  private readonly route = inject(ActivatedRoute);
 
   username = '';
   password = '';
@@ -58,7 +58,12 @@ export class LoginComponent {
         this.authSession.loginSucceeded().subscribe({
           next: () => {
             this.changeDetector.markForCheck();
-            void this.router.navigate(['/locations']);
+            const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+            if (returnUrl?.startsWith('/') && !returnUrl.startsWith('//')) {
+              void this.router.navigateByUrl(returnUrl);
+            } else {
+              void this.router.navigate(['/locations']);
+            }
           },
           error: () => {
             this.loginMessage = 'Signed in, but could not restore your session. Please retry.';

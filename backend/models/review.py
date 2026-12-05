@@ -10,7 +10,6 @@ from models.dish_name import capitalize_initial
 class ContentVisibility(str, Enum):
     PUBLIC = "public"
     HIDDEN = "hidden"
-    REMOVED = "removed"
 
 
 class ModerationStatus(str, Enum):
@@ -32,13 +31,15 @@ class ReviewBase(BaseModel):
     updated_at: datetime
     photo_ids: Optional[list[str]] = None
     favorite_dishes: list[str] = Field(default_factory=list)
+    moderated_at: Optional[datetime] = None
+    moderated_by: Optional[str] = None
 
     @field_validator("favorite_dishes")
     @classmethod
     def capitalize_favorite_dish_initials(cls, dishes: list[str]) -> list[str]:
         return [capitalize_initial(dish.strip()) for dish in dishes]
     visibility: ContentVisibility = ContentVisibility.PUBLIC
-    moderation_status: ModerationStatus = ModerationStatus.APPROVED
+    moderation_status: ModerationStatus = ModerationStatus.NEEDS_REVIEW
 
 
 class ReviewCreate(ReviewBase):

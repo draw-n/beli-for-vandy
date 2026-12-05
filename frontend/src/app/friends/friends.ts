@@ -253,11 +253,18 @@ export class FriendsComponent implements OnInit {
     let users = this.socialUsers ?? [];
 
     /*
-     * Friends tab only shows
-     * mutual follows.
+     * Discover only shows people
+     * we don't already follow.
      */
     if (this.activeView === 'friends') {
-      users = users.filter((socialUser) => socialUser.status === 'mutual');
+      users = users.filter(
+        (socialUser) => socialUser.status === 'mutual' || socialUser.status === 'following',
+      );
+    } else {
+      users = users.filter(
+        (socialUser) =>
+          socialUser.status === 'not-following' || socialUser.status === 'follows-you',
+      );
     }
 
     const search = (this.searchTerm ?? '').trim().toLowerCase();

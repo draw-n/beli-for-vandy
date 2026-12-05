@@ -77,6 +77,33 @@ describe('Reusable review item', () => {
     ]);
   });
 
+  it('suppresses user actions for moderation reviews', () => {
+    sessionStorage.setItem('currentAccount', JSON.stringify({ uuid: 'moderator' }));
+    sessionStorage.setItem('accessToken', 'signed-token');
+    const fixture = TestBed.createComponent(ReviewItem);
+    fixture.componentRef.setInput('review', { ...review, photoIds: ['photo-1'] });
+    fixture.componentRef.setInput('moderationView', true);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[aria-label="Options for your review"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.favorite-dish-name button')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.photo-thumbnail-wrapper')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.photo-thumbnail')).not.toBeNull();
+  });
+
+  it('hides the header without hiding review details, dishes, or photos', () => {
+    const fixture = TestBed.createComponent(ReviewItem);
+    fixture.componentRef.setInput('review', { ...review, photoIds: ['photo-1'] });
+    fixture.componentRef.setInput('moderationView', true);
+    fixture.componentRef.setInput('hideHeader', true);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.review-header')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Great lunch');
+    expect(fixture.nativeElement.textContent).toContain('Mac and cheese');
+    expect(fixture.nativeElement.querySelector('.review-photos img')).not.toBeNull();
+  });
+
   it('renders favorite dishes on separate lines without commas and omits them when empty', () => {
     const fixture = TestBed.createComponent(ReviewItem);
     fixture.componentRef.setInput('review', { ...review, favoriteDishes: ['tACos', 'bROWNies'] });

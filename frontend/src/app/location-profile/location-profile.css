@@ -2,12 +2,6 @@
   display: block;
 }
 
-.detail-page {
-  max-width: 900px;
-  margin: 0 auto;
-  padding: 24px 24px 64px;
-}
-
 /* Back */
 
 .back-button {
@@ -28,10 +22,6 @@
 
 .hall-header {
   margin: 24px 0;
-}
-
-.hall-header h1 {
-  margin: 0 0 8px;
 }
 
 .location {
@@ -169,7 +159,7 @@
 }
 
 .review-filters button.selected {
-  background-color: #866d4b;
+  background-color: var(--beli-accent);
   color: white;
 }
 
@@ -269,7 +259,6 @@
 /* Not found */
 
 .not-found {
-  padding: 80px 24px;
   text-align: center;
 }
 
@@ -279,7 +268,7 @@
   font-size: 48px;
 }
 
-.not-found h2 {
+.not-found h1 {
   margin: 12px 0 4px;
 }
 
@@ -290,16 +279,22 @@
 /* Mobile */
 
 @media (max-width: 600px) {
-  .detail-page {
-    padding: 16px 16px 48px;
-  }
-
-  .cover-image {
-    max-height: 280px;
-  }
-
   .score-value strong {
     font-size: 20px;
+  }
+
+  .score > span {
+    font-size: 12px;
+  }
+
+  .hours-time {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .cover-image {
+    max-height: 280px;
   }
 
   .rating-row {
@@ -310,16 +305,8 @@
     display: none;
   }
 
-  .score > span {
-    font-size: 12px;
-  }
-
   .hours-row {
     gap: 12px;
-  }
-
-  .hours-time {
-    font-size: 14px;
   }
 
   .photo-row .photo-thumbnail {

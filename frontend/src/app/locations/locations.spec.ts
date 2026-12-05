@@ -21,7 +21,6 @@ describe('Locations', () => {
 
     fixture = TestBed.createComponent(Locations);
     component = fixture.componentInstance;
-    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const http = TestBed.inject(HttpTestingController);
     http.expectOne(`${apiBaseUrl}/locations/`).flush([]);
     http.expectOne(`${apiBaseUrl}/reviews/`).flush([]);
@@ -94,6 +93,7 @@ describe('Locations', () => {
 
   it('preserves local state when logout fails and clears it after a successful retry', () => {
     const auth = TestBed.inject(AuthService);
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     authenticate(auth, { uuid: 'user-1' });
     component.logout();
     expect(auth.isAuthenticated).toBe(true);

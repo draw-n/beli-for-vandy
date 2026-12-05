@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import Enum
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, EmailStr, Field, StringConstraints
 
@@ -57,6 +57,11 @@ class UserLogin(BaseModel):
 
 
 class PrivilegeChange(BaseModel):
+    password: str = Field(min_length=1)
+
+
+class RoleChange(BaseModel):
+    role: Literal["user", "moderator", "admin"]
     password: str = Field(min_length=1)
 
 

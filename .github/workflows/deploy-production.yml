@@ -1,0 +1,75 @@
+name: Deploy to production
+
+# Triggered by pushing a release tag (v*) or by a manual workflow dispatch.
+# The "production" GitHub Environment requires a reviewer to approve before
+# the deploy step runs, acting as the approval gate described in the spec.
+#
+# Required secrets (repository-level):
+#   VERCEL_PRODUCTION_DEPLOY_HOOK_URL - Vercel deploy-hook URL for the
+#                                      production project (Settings -> Git ->
+#                                      Deploy Hooks in the Vercel dashboard).
+#   PRODUCTION_API_URL                - https://beli-for-vandy-sigma.vercel.app/api
+#
+# Required GitHub Environment:
+#   production - configure a required reviewer so the deploy step waits
+#                for human approval before proceeding.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify-staging-green:
+    name: Verify staging smoke tests passed
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check latest staging deploy status
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conclusion=$(gh api --method GET \
+            "repos/${{ github.repository }}/actions/workflows/deploy-staging.yml/runs" \
+            -f branch=main \
+            -f status=completed \
+            -f per_page=1 \
+            --jq '.workflow_runs[0].conclusion')
+          echo "Latest staging deploy conclusion: $conclusion"
+          if [ "$conclusion" != "success" ]; then
+            echo "::error::Latest staging deploy did not succeed (conclusion: ${conclusion})."
+            echo "::error::Fix and re-run the staging workflow before promoting to production."
+            exit 1
+          fi
+
+  deploy:
+    name: Deploy to production
+    runs-on: ubuntu-latest
+    needs: verify-staging-green
+    environment: production # waits for reviewer approval before proceeding
+
+    steps:
+      - name: Trigger production deploy via Vercel deploy hook
+        run: |
+          curl -f -s -X POST "${{ secrets.VERCEL_PRODUCTION_DEPLOY_HOOK_URL }}"
+
+      - name: Wait for production to become healthy
+        run: |
+          echo "Waiting for production to become healthy..."
+          for i in $(seq 1 30); do
+            http_code=$(curl -s -o /dev/null -w "%{http_code}" \
+              --max-time 10 \
+              "${{ secrets.PRODUCTION_API_URL }}/health" || echo "000")
+            if [ "$http_code" = "200" ]; then
+              echo "Production is healthy."
+              exit 0
+            fi
+            echo "  attempt $i/30: HTTP $http_code - retrying in 10 s..."
+            sleep 10
+          done
+          echo "Production did not become healthy within 5 minutes."
+          exit 1

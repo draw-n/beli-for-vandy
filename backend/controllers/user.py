@@ -111,6 +111,9 @@ class UserController:
         if target is None or actor is None:
             raise InvalidRoleChangeError
 
+        if target_uuid == actor_uuid:
+            raise InvalidRoleChangeError
+
         if not await run_in_threadpool(
             verify_password, actor_password, actor.password_hash
         ):
@@ -132,17 +135,13 @@ class UserController:
         )
         if updated is None:
             raise InvalidRoleChangeError
-        await self._database.get_collection("moderation_audit").insert_one(
-            {
-                "uuid": str(uuid4()),
-                "action": "change_role",
-                "actor_user_id": actor_uuid,
-                "target_type": "account",
-                "target_id": target_uuid,
-                "reason": "Privilege change confirmed by administrator",
-                "metadata": {"from": target.role, "to": role},
-                "created_at": datetime.now(timezone.utc),
-            }
+        await ModerationController(self._database).record_audit(
+            action="change_role",
+            actor_user_id=actor_uuid,
+            target_type="account",
+            target_id=target_uuid,
+            reason="Privilege change confirmed by administrator",
+            metadata={"from": target.role, "to": role},
         )
         return StoredUser.model_validate(updated)
 
@@ -225,6 +224,66 @@ class UserController:
             users.append(StoredUser.model_validate(document))
 
         return users
+
+    async def list_users(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        search: str | None,
+        role: str | None,
+        account_status: str | None,
+    ) -> dict[str, Any]:
+        query: dict[str, Any] = {}
+        if role:
+            query["role"] = role
+        if account_status:
+            query["status"] = account_status
+        if search:
+            expression = {"$regex": search.strip(), "$options": "i"}
+            query["$or"] = [
+                {"first_name": expression},
+                {"last_name": expression},
+                {"username": expression},
+                {"email": expression},
+            ]
+
+        total = await self._users.count_documents(query)
+        cursor = (
+            self._users.find(query, {"_id": 0, "password_hash": 0})
+            .sort("created_at", -1)
+            .skip((page - 1) * page_size)
+            .limit(page_size)
+        )
+        users = [document async for document in cursor]
+        user_ids = [document["uuid"] for document in users]
+
+        review_counts: dict[str, int] = {}
+        if user_ids:
+            pipeline = [
+                {"$match": {"user_id": {"$in": user_ids}}},
+                {"$group": {"_id": "$user_id", "count": {"$sum": 1}}},
+            ]
+            async for row in self._database.get_collection("reviews").aggregate(pipeline):
+                review_counts[row["_id"]] = row["count"]
+
+        items = [
+            {**document, "review_count": review_counts.get(document["uuid"], 0)}
+            for document in users
+        ]
+        return {"page": page, "page_size": page_size, "total": total, "items": items}
+
+    async def get_user_detail(self, user_uuid: str) -> dict[str, Any] | None:
+        document = await self._users.find_one(
+            {"uuid": user_uuid},
+            {"_id": 0, "password_hash": 0},
+        )
+        if document is None:
+            return None
+        review_count = await self._database.get_collection("reviews").count_documents(
+            {"user_id": user_uuid}
+        )
+        return {**document, "review_count": review_count}
 
     @staticmethod
     def _normalize_email(email: str) -> str:

@@ -12,6 +12,7 @@ import uvicorn
 from routes.review import router as review_router
 from routes.location import router as location_router
 from routes.follow import router as follow_router
+from routes.health import router as health_router
 from routes.photo import router as photo_router
 from routes.favorite_dish import router as favorite_dish_router
 from routes.moderation import router as moderation_router
@@ -151,6 +152,7 @@ async def protect_cookie_requests(
     return response
 
 
+app.include_router(health_router)
 app.include_router(user_router)
 app.include_router(admin_router)
 app.include_router(moderation_router)
@@ -164,6 +166,7 @@ app.include_router(personal_ranking_router)
 
 # /api mirrors the reverse-proxy path used by the Docker Compose frontend proxy.
 api_router = APIRouter(prefix="/api")
+api_router.include_router(health_router)
 api_router.include_router(user_router)
 api_router.include_router(admin_router)
 api_router.include_router(moderation_router)

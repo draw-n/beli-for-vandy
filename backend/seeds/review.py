@@ -21,7 +21,7 @@ def seed_reviews() -> None:
 	client = MongoClient(MONGODB_URI)
 
 	try:
-		db = client["beli_db"]
+		db = client.get_default_database("beli_db")
 		users = list(db["users"].find({}, {"_id": 0, "uuid": 1}))
 		locations = list(db["locations"].find({}, {"_id": 0, "uuid": 1, "name": 1}))
 

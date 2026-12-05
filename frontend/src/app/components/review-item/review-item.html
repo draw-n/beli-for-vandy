@@ -1,88 +1,89 @@
-<article class="review">
-  <div class="review-header">
-    @if (showLocation) {
-      <a
-        class="review-user"
-        [routerLink]="['/locations', review.locationId]"
-        [attr.aria-label]="'View dining spot ' + (locationName || review.locationId)"
-      >
-        <mat-icon>restaurant</mat-icon>
-
-        <div>
-          <strong>
-            {{ locationName || review.locationId }}
-          </strong>
-
-          <span>
-            {{ review.mealType }}
-            ·
-            {{ review.createdAt | date: 'mediumDate' }}
-          </span>
-        </div>
-      </a>
-    } @else {
-      <a
-        class="review-user"
-        [routerLink]="['/profile', review.userId]"
-        [attr.aria-label]="'View profile for ' + (authorName || review.userId)"
-      >
-        <mat-icon>account_circle</mat-icon>
-
-        <div>
-          <strong>
-            {{ authorName || review.userId }}
-          </strong>
-
-          <span>
-            {{ review.mealType }}
-            ·
-            {{ review.createdAt | date: 'mediumDate' }}
-          </span>
-        </div>
-      </a>
-    }
-
-    <div class="review-rating">
-      <mat-icon>star</mat-icon>
-
-      <strong>
-        {{ review.rating | number: '1.1-1' }}
-      </strong>
-
-      @if (canEdit || canReport) {
-        <button
-          mat-icon-button
-          [disabled]="busy"
-          [matMenuTriggerFor]="reviewMenu"
-          aria-label="Options for your review"
+<article class="review" [class.header-hidden]="hideHeader">
+  @if (!hideHeader) {
+    <div class="review-header">
+      @if (showLocation) {
+        <a
+          class="review-user"
+          [routerLink]="['/locations', review.locationId]"
+          [attr.aria-label]="'View dining spot ' + (locationName || review.locationId)"
         >
-          <mat-icon>more_vert</mat-icon>
-        </button>
+          <mat-icon>restaurant</mat-icon>
+
+          <div>
+            <strong>
+              {{ locationName || review.locationId }}
+            </strong>
+
+            <span>
+              {{ review.mealType }}
+              ·
+              {{ review.createdAt | date: 'mediumDate' }}
+            </span>
+          </div>
+        </a>
+      } @else {
+        <a
+          class="review-user"
+          [routerLink]="['/profile', review.userId]"
+          [attr.aria-label]="'View profile for ' + (authorName || review.userId)"
+        >
+          <mat-icon>account_circle</mat-icon>
+
+          <div>
+            <strong>
+              {{ authorName || review.userId }}
+            </strong>
+
+            <span>
+              {{ review.mealType }}
+              ·
+              {{ review.createdAt | date: 'mediumDate' }}
+            </span>
+          </div>
+        </a>
       }
 
-      <mat-menu #reviewMenu="matMenu">
-        @if (canEdit) {
-          <button mat-menu-item [disabled]="busy" (click)="editRequested.emit(review)">
-            <mat-icon>edit</mat-icon>
-            <span>Edit</span>
-          </button>
+      <div class="review-rating">
+        <mat-icon>star</mat-icon>
 
-          <button mat-menu-item [disabled]="busy" (click)="deleteRequested.emit(review)">
-            <mat-icon>delete</mat-icon>
-            <span>Delete</span>
+        <strong>
+          {{ review.rating | number: '1.1-1' }}
+        </strong>
+
+        @if (canEdit || canReport) {
+          <button
+            mat-icon-button
+            [disabled]="busy"
+            [matMenuTriggerFor]="reviewMenu"
+            aria-label="Options for your review"
+          >
+            <mat-icon>more_vert</mat-icon>
           </button>
         }
 
-        @if (canReport) {
-          <button mat-menu-item (click)="reportReview()">
-            <mat-icon>flag</mat-icon>
-            <span>Report review</span>
-          </button>
-        }
-      </mat-menu>
+        <mat-menu #reviewMenu="matMenu">
+          @if (canEdit) {
+            <button mat-menu-item [disabled]="busy" (click)="editRequested.emit(review)">
+              <mat-icon>edit</mat-icon>
+              <span>Edit</span>
+            </button>
+
+            <button mat-menu-item [disabled]="busy" (click)="deleteRequested.emit(review)">
+              <mat-icon>delete</mat-icon>
+              <span>Delete</span>
+            </button>
+          }
+
+          @if (canReport) {
+            <button mat-menu-item (click)="reportReview()">
+              <mat-icon>flag</mat-icon>
+              <span>Report review</span>
+            </button>
+          }
+        </mat-menu>
+      </div>
     </div>
-
-  </div>
+  }
 
   <p>
     {{ review.reviewText }}
@@ -116,18 +117,24 @@
 
   @if (validPhotoIds.length) {
     <div class="review-photos">
-      @for (photoId of validPhotoIds; track $index) {
+      @for (photoId of validPhotoIds; track $index; let index = $index) {
         <button
           type="button"
           class="photo-thumbnail"
-          aria-label="View larger food photo"
-          (click)="openPhoto(photoId)"
+          [class.selected]="selectingPhotos && selectedPhotoIds.includes(photoId)"
+          [attr.aria-label]="selectingPhotos ? 'Select image ' + (index + 1) + ' for removal' : 'View larger food photo'"
+          [attr.aria-pressed]="selectingPhotos ? selectedPhotoIds.includes(photoId) : null"
+          [disabled]="selectingPhotos && busy"
+          (click)="selectingPhotos ? photoSelectionChanged.emit(photoId) : openPhoto(photoId)"
         >
           <img
             [src]="photoUrl(photoId)"
             alt="Food photo attached to review"
             loading="lazy"
           />
+          @if (selectingPhotos && selectedPhotoIds.includes(photoId)) {
+            <mat-icon class="photo-selected-icon" aria-hidden="true">check_circle</mat-icon>
+          }
         </button>
       }
     </div>

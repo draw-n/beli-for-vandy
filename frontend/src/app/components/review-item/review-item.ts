@@ -33,8 +33,13 @@ export class ReviewItem implements OnInit {
   @Input() showLocation = false;
   @Input() canEdit = false;
   @Input() busy = false;
+  @Input() moderationView = false;
+  @Input() hideHeader = false;
+  @Input() selectingPhotos = false;
+  @Input() selectedPhotoIds: readonly string[] = [];
   @Output() deleteRequested = new EventEmitter<Review>();
   @Output() editRequested = new EventEmitter<Review>();
+  @Output() photoSelectionChanged = new EventEmitter<string>();
   favoriteError = '';
 
   ngOnInit(): void {
@@ -46,12 +51,14 @@ export class ReviewItem implements OnInit {
   }
 
   get canFavoriteDishes(): boolean {
-    return this.auth.isAuthenticated && Boolean(this.auth.account()?.uuid);
+    return !this.moderationView
+      && this.auth.isAuthenticated
+      && Boolean(this.auth.account()?.uuid);
   }
   reportMessage = '';
 
   get canReport(): boolean {
-    return this.auth.isAuthenticated;
+    return !this.moderationView && this.auth.isAuthenticated;
   }
 
   photoUrl(photoId: string): string {
