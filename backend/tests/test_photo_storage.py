@@ -180,3 +180,30 @@ async def test_gridfs_storage_round_trips_optimized_photo_and_content_type():
 async def test_gridfs_retrieval_reports_missing_photo():
     with pytest.raises(PhotoNotFoundError, match="not found"):
         await retrieve_photo("missing-photo", bucket=FakeGridFSBucket())
+
+
+@pytest.mark.asyncio
+async def test_failed_gridfs_upload_removes_partial_chunks():
+    class PartialUploadBucket:
+        def __init__(self):
+            self.chunks = {}
+            self.deleted = []
+
+        async def upload_from_stream_with_id(
+            self, file_id, filename, source, *, metadata
+        ):
+            self.chunks[file_id] = source.read()[:32]
+            raise OSError("simulated GridFS stream failure")
+
+        async def delete(self, file_id):
+            self.deleted.append(file_id)
+            self.chunks.pop(file_id, None)
+            raise NoFile("partial upload had no GridFS file record")
+
+    bucket = PartialUploadBucket()
+
+    with pytest.raises(OSError, match="simulated GridFS stream failure"):
+        await store_photo(image_bytes("JPEG"), bucket=bucket)
+
+    assert len(bucket.deleted) == 1
+    assert bucket.chunks == {}
