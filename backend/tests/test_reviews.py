@@ -288,6 +288,81 @@ async def test_get_review_not_found(client):
         "detail": "Review not found"
     }
 
+
+@pytest.mark.asyncio
+async def test_review_likes_are_idempotent_and_private_to_each_user(client):
+    created = await client.post("/reviews/", json=REVIEW_DATA)
+    review_id = created.json()["uuid"]
+
+    liked = await client.put(f"/reviews/{review_id}/likes")
+    repeated = await client.put(f"/reviews/{review_id}/likes")
+
+    assert liked.status_code == repeated.status_code == 200
+    assert liked.json()["like_count"] == repeated.json()["like_count"] == 1
+    assert repeated.json()["liked_by_me"] is True
+    assert "liked_by" not in repeated.json()
+
+    unliked = await client.delete(f"/reviews/{review_id}/likes")
+    repeated_unlike = await client.delete(f"/reviews/{review_id}/likes")
+    assert unliked.status_code == repeated_unlike.status_code == 200
+    assert repeated_unlike.json()["like_count"] == 0
+    assert repeated_unlike.json()["liked_by_me"] is False
+
+
+@pytest.mark.asyncio
+async def test_review_comments_are_validated_and_returned(client):
+    created = await client.post("/reviews/", json=REVIEW_DATA)
+    review_id = created.json()["uuid"]
+
+    response = await client.post(
+        f"/reviews/{review_id}/comments",
+        json={"text": "  Nice meal!  "},
+    )
+
+    assert response.status_code == 200
+    comment = response.json()["comments"][0]
+    assert comment["user_id"] == "user-123"
+    assert comment["username"] == "user-123"
+    assert comment["text"] == "Nice meal!"
+    assert comment["uuid"]
+    assert comment["created_at"]
+    assert (await client.get(f"/reviews/{review_id}")).json()["comments"] == [comment]
+
+    assert (
+        await client.post(
+            f"/reviews/{review_id}/comments",
+            json={"text": "   "},
+        )
+    ).status_code == 422
+    assert (
+        await client.post(
+            f"/reviews/{review_id}/comments",
+            json={"text": "x" * 1001},
+        )
+    ).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_review_reactions_require_authentication_and_visible_reviews(client):
+    created = await client.post("/reviews/", json=REVIEW_DATA)
+    review_id = created.json()["uuid"]
+
+    unauthenticated = await client.put(f"/reviews/{review_id}/likes", headers={})
+    assert unauthenticated.status_code == 401
+
+    await database.reviews_collection.update_one(
+        {"uuid": review_id},
+        {"$set": {"visibility": "hidden"}},
+    )
+    assert (await client.put(f"/reviews/{review_id}/likes")).status_code == 404
+    assert (
+        await client.post(
+            f"/reviews/{review_id}/comments",
+            json={"text": "Hidden review comment"},
+        )
+    ).status_code == 404
+
+
 @pytest.mark.asyncio
 async def test_update_review(client):
     create_response = await client.post(
