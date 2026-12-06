@@ -168,7 +168,6 @@ describe('Location review ownership menu', () => {
   });
 
   it('lets a signed-in user follow a review author directly from the card', async () => {
-    sessionStorage.setItem('currentAccount', JSON.stringify({ uuid: 'me' }));
     TestBed.configureTestingModule({
       imports: [LocationProfile],
       providers: [
@@ -183,6 +182,7 @@ describe('Location review ownership menu', () => {
         },
       ],
     });
+    authenticate(TestBed.inject(AuthService), { uuid: 'me' });
 
     const fixture = TestBed.createComponent(LocationProfile);
     const http = TestBed.inject(HttpTestingController);
