@@ -9,6 +9,7 @@
 | Database | MongoDB Atlas (M0 free tier) | Atlas dashboard (project owner access) |
 | Container registry | GitHub Container Registry | `ghcr.io/draw-n/beli-for-vandy` |
 | CI / CD | GitHub Actions | `.github/workflows/` |
+| Error tracking | Sentry (sentry-sdk 3.0.2) | https://sentry.io → **draw-n / beli-for-vandy** project |
 
 **Who has access:** Vercel project is owned by the `draw-n` GitHub organization; Atlas cluster is managed by the project owner. All team members should have read access to GitHub Actions logs.
 
@@ -91,7 +92,8 @@ If the bad deployment corrupted database documents, restore from an Atlas point-
 
 | Signal | Where |
 |--------|-------|
-| Application logs (stdout/stderr) | Vercel dashboard → **beli-for-vandy** project → **Logs** tab (filter by service: `backend`) |
+| Application logs (stdout/stderr) | Vercel dashboard → **beli-for-vandy** project → **Logs** tab (filter by service: `backend`). Logs are structured JSON — filter by `level` or `event` fields. |
+| Thrown exceptions / errors | Sentry → **draw-n / beli-for-vandy** project → **Issues**. Sentry captures unhandled exceptions automatically. |
 | CI pipeline failures | GitHub → **Actions** tab; each workflow run has step-level logs |
 | Smoke test results | **Actions → Deploy to staging → Post-deploy smoke tests** job |
 | Database metrics / alerts | MongoDB Atlas → Cluster → **Metrics** tab |
@@ -126,3 +128,19 @@ Vercel rejects pushes from GitHub accounts that are not members of the Vercel pr
 
 ### CI quality gate failures
 The `quality-gate` job enforces 70 % test coverage. A drop below the threshold blocks merges. Run `python -m pytest --cov=. --cov-fail-under=70` locally to debug before pushing.
+
+### Database schema change fails mid-rollout
+MongoDB is schemaless, so there is no migration tool. Schema changes are applied by deploying new backend code that reads both the old and new document shapes simultaneously. If a rollout introduces a breaking shape change and old documents cause 500 errors:
+
+1. **Roll back immediately** using the Vercel Deployments UI (see [Roll back](#roll-back) above). Old code handles old documents safely.
+2. Identify which documents were written in the new shape (Atlas → Cluster → **Collections** → query by the new field).
+3. If any documents were written in the new shape before the rollback, manually backfill or revert them via an Atlas Data Explorer query or a one-off script run against the cluster.
+4. Fix the backend to handle both document shapes before re-deploying, or write a migration script that transforms all existing documents and run it atomically before the new code goes live.
+
+---
+
+## Rollback drill log
+
+| Date | Bad version | Detection method | Time to detection | Time to recovery | Notes |
+|------|-------------|-----------------|-------------------|-----------------|-------|
+| _(fill in after drill)_ | | | | | |
