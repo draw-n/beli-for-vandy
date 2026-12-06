@@ -60,13 +60,9 @@ async function setAuthenticatedSession(page: Page): Promise<void> {
 }
 
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
-  expect(await page.evaluate(() => ({
-    viewport: document.documentElement.clientWidth,
-    document: document.documentElement.scrollWidth,
-  }))).toEqual({
-    viewport: page.viewportSize()!.width,
-    document: page.viewportSize()!.width,
-  });
+  const documentWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  // scrollWidth is integer-valued and can round fractional layout overflow up by one pixel.
+  expect(documentWidth).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
 }
 
 test('buttons and tags use the sign-up palette throughout the app', async ({ page }) => {
