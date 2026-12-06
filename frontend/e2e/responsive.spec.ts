@@ -86,15 +86,15 @@ test('buttons and tags use the sign-up palette throughout the app', async ({ pag
     return { background: style.backgroundColor, color: style.color, radius: style.borderRadius };
   });
   expect(primaryStyle).toEqual({ background: 'rgb(134, 109, 75)', color: 'rgb(255, 255, 255)', radius: '999px' });
-  await page.getByLabel('Email', { exact: true }).last().fill('new@example.com');
-  await page.getByLabel('Password', { exact: true }).last().fill('password');
+  await setAuthenticatedSession(page);
+  await page.goto('/manage-account');
+  await page.getByLabel('Password', { exact: true }).fill('password');
   const outlined = page.getByRole('button', { name: 'Delete account' });
   await expect(outlined).toBeEnabled();
-  await expect.poll(() => outlined.evaluate((element) => getComputedStyle(element).borderColor)).toBe(primaryStyle.background);
   expect(await outlined.evaluate((element) => {
     const style = getComputedStyle(element);
-    return { border: style.borderColor, color: style.color, radius: style.borderRadius };
-  })).toEqual({ border: primaryStyle.background, color: 'rgb(93, 73, 47)', radius: primaryStyle.radius });
+    return { background: style.backgroundColor, color: style.color, radius: style.borderRadius };
+  })).toEqual(primaryStyle);
 
   await page.evaluate(() => {
     history.pushState({}, '', '/locations/hall-0');
@@ -146,7 +146,7 @@ test('buttons and tags use the sign-up palette throughout the app', async ({ pag
 test('pages share responsive content spacing and heading typography', async ({ page }) => {
   await setup(page);
   const pages = [
-    '/login', '/register', '/locations', '/locations/hall-0', '/profile', '/users/user-2',
+    '/login', '/register', '/locations', '/locations/hall-0', '/profile', '/manage-account', '/users/user-2',
     '/friends', '/friend-feed', '/favorite-dishes', '/rankings', '/moderation', '/admin',
   ];
 
@@ -205,7 +205,7 @@ test(`all pages and interactive layouts fit at ${width}px`, async ({ page }) => 
   await setup(page);
   const pages = [
     ['/login', 'Beli for Vandy'], ['/register', 'Create your account'], ['/locations', 'Dining spots'],
-    ['/locations/hall-0', 'Reviews'], ['/profile', 'Dining rankings'],
+    ['/locations/hall-0', 'Reviews'], ['/profile', 'Dining rankings'], ['/manage-account', 'Manage Account'],
     ['/users/user-2', 'Dining rankings'], ['/friends', 'Find your people.'],
     ['/friend-feed', 'Friend Feed'], ['/favorite-dishes', 'Favorite dishes'],
     ['/rankings', 'My rankings'], ['/moderation', 'Moderation dashboard'], ['/admin', 'Moderation dashboard'],
