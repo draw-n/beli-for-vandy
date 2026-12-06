@@ -3,7 +3,9 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -16,6 +18,7 @@ from settings import get_settings
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("bypass_secret", [None, "automation-secret"])
 @pytest.mark.parametrize(
     ("api_url", "frontend_origin"),
     [
@@ -24,7 +27,7 @@ from settings import get_settings
     ],
 )
 async def test_smoke_suite_uses_session_authentication(
-    client, mock_db, monkeypatch, api_url, frontend_origin
+    client, mock_db, monkeypatch, api_url, frontend_origin, bypass_secret
 ):
     monkeypatch.setenv("STAGING_API_URL", api_url)
     monkeypatch.setenv("STAGING_TEST_USERNAME", "smoke-user")
@@ -32,6 +35,10 @@ async def test_smoke_suite_uses_session_authentication(
     monkeypatch.setenv("APP_ENVIRONMENT", "production")
     monkeypatch.setenv("SESSION_COOKIE_SECURE", "true")
     monkeypatch.setenv("CORS_ORIGINS", json.dumps(["https://frontend.example"]))
+    if bypass_secret is None:
+        monkeypatch.delenv("VERCEL_AUTOMATION_BYPASS_SECRET", raising=False)
+    else:
+        monkeypatch.setenv("VERCEL_AUTOMATION_BYPASS_SECRET", bypass_secret)
     get_settings.cache_clear()
     if frontend_origin is None:
         monkeypatch.delenv("STAGING_FRONTEND_ORIGIN", raising=False)
@@ -72,6 +79,10 @@ async def test_smoke_suite_uses_session_authentication(
     spec.loader.exec_module(smoke)
 
     class SmokeClient(TestClient):
+        def request(self, method, url, *args, **kwargs):
+            assert self.headers.get("x-vercel-protection-bypass") == bypass_secret
+            return super().request(method, url, *args, **kwargs)
+
         def __enter__(self):
             return self
 
@@ -96,3 +107,10 @@ async def test_smoke_suite_uses_session_authentication(
     assert await database.sessions_collection.count_documents(
         {"user_uuid": "smoke-user-id"}
     ) == 0
+
+    protected_response = httpx.Response(
+        401, json={"message": "Protected by Vercel Authentication"}
+    )
+    protected_client = SimpleNamespace(post=lambda *args, **kwargs: protected_response)
+    with pytest.raises(AssertionError, match="Expected application credential rejection"):
+        smoke.test_login_bad_credentials_rejected(protected_client)

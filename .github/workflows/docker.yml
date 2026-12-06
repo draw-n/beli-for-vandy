@@ -58,7 +58,7 @@ jobs:
           container=$(docker run -d --rm --network none "$image")
           trap 'docker stop "$container" >/dev/null' EXIT
           for attempt in $(seq 1 10); do
-            if docker exec "$container" sh -c 'wget -qO- http://127.0.0.1:8080/ | grep -q "<app-root"'; then
+            if docker exec "$container" sh -c 'wget -qO- http://127.0.0.1/ | grep -q "<app-root"'; then
               exit 0
             fi
             sleep 1

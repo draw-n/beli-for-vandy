@@ -3,12 +3,12 @@
   "services": {
     "backend": {
       "root": "backend",
-      "framework": "container",
+      "runtime": "container",
       "entrypoint": "Dockerfile"
     },
     "frontend": {
       "root": "frontend",
-      "framework": "container",
+      "runtime": "container",
       "entrypoint": "Dockerfile"
     }
   },
@@ -28,8 +28,7 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "*": false,
-      "main": true
+      "*": false
     }
   }
 }
