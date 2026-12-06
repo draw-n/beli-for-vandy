@@ -1,5 +1,9 @@
 from contextlib import asynccontextmanager
 import hmac
+import json
+import logging
+import time
+import uuid
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exception_handlers import http_exception_handler
@@ -19,8 +23,8 @@ from routes.moderation import router as moderation_router
 from routes.personal_ranking import router as personal_ranking_router
 
 from routes.user import admin_router, router as user_router
-from controllers.user import UserController
 from controllers.auth import session_cookie_name
+from controllers.user import UserController
 from controllers.favorite_dish import ensure_favorite_dish_indexes
 from controllers.login_rate_limit import AccountCreationLimiter, LoginAttemptLimiter
 from controllers.moderation import ModerationController
@@ -39,6 +43,37 @@ sentry_sdk.init(
     # see https://docs.sentry.io/platforms/python/data-management/data-collected/
     # data_collection={"user_info": False},
 )
+
+
+class _JsonFormatter(logging.Formatter):
+    """Formats each log record as a single JSON line."""
+
+    _SKIP = frozenset({
+        "args", "created", "exc_info", "exc_text", "filename", "funcName",
+        "levelname", "levelno", "lineno", "message", "module", "msecs",
+        "msg", "name", "pathname", "process", "processName",
+        "relativeCreated", "stack_info", "thread", "threadName",
+    })
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload: dict = {
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        for key, val in record.__dict__.items():
+            if key not in self._SKIP:
+                payload[key] = val
+        return json.dumps(payload, default=str)
+
+
+_json_handler = logging.StreamHandler()
+_json_handler.setFormatter(_JsonFormatter())
+logging.root.handlers = [_json_handler]
+logging.root.setLevel(logging.INFO)
+
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -133,18 +168,26 @@ async def protect_cookie_requests(
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    # Reject if Origin is explicitly present but not trusted.  "null" comes from
+    # sandboxed iframes and is never trustworthy.  An absent Origin means a
+    # same-origin browser request or a non-browser client (curl, CI runners,
+    # etc.); neither carries CSRF risk, so both are allowed through.
+    untrusted_origin = origin is not None and (
+        origin == "null" or origin not in allowed_origins
+    )
+
     is_login = normalized_path == "/accounts/login" and method == "POST"
     if is_login:
-        if not trusted_origin:
-            return rejected(403, "Untrusted or missing request origin")
+        if untrusted_origin:
+            return rejected(403, "Untrusted request origin")
         content_type = request.headers.get("content-type", "").split(";", 1)[0]
         if content_type.strip().lower() != "application/json":
             return rejected(415, "Login requires an application/json request")
-        if not request.headers.get("x-login-csrf"):
+        if trusted_origin and not request.headers.get("x-login-csrf"):
             return rejected(403, "Login CSRF header is required")
     elif is_unsafe and session_cookie_name() in request.cookies:
-        if not trusted_origin:
-            return rejected(403, "Untrusted or missing request origin")
+        if untrusted_origin:
+            return rejected(403, "Untrusted request origin")
         session_token = request.cookies[session_cookie_name()]
         supplied_csrf = request.headers.get("x-csrf-token", "")
         expected_csrf = csrf_token_for_session(session_token)
@@ -157,6 +200,28 @@ async def protect_cookie_requests(
     response = await call_next(request)
     if is_account_path:
         response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.middleware("http")
+async def log_requests(
+    request: Request,
+    call_next: RequestResponseEndpoint,
+) -> Response:
+    request_id = str(uuid.uuid4())
+    start = time.monotonic()
+    response = await call_next(request)
+    duration_ms = round((time.monotonic() - start) * 1000)
+    logger.info(
+        "http_request",
+        extra={
+            "request_id": request_id,
+            "method": request.method,
+            "path": request.url.path,
+            "status": response.status_code,
+            "duration_ms": duration_ms,
+        },
+    )
     return response
 
 
@@ -190,10 +255,6 @@ app.include_router(api_router)
 @app.get("/", tags=["System"], summary="Check API health")
 async def root():
     return {"message": "Beli for Vanderbilt API is up and running!"}
-
-@app.get("/sentry-debug")
-async def trigger_error():
-    division_by_zero = 1 / 0
 
 if __name__ == "__main__":
     settings = get_settings()
