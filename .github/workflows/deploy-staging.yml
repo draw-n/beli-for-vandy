@@ -1,46 +1,80 @@
 name: Deploy to staging
 
-# Vercel automatically deploys the main branch on every push (see vercel.json).
-# This workflow runs after the Docker CI/CD workflow completes on main, by which
-# time Vercel is already building.  It polls the staging health endpoint until
-# the new deployment is live, then runs the post-deploy smoke tests.
-# A failing smoke test fails this workflow and blocks production promotion.
-
 on:
-  workflow_run:
-    workflows: ["Docker CI/CD"]
-    types: [completed]
+  push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-jobs:
-  wait-for-staging:
-    name: Wait for staging deploy
-    runs-on: ubuntu-latest
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+concurrency:
+  group: staging-deployment
+  cancel-in-progress: false
 
+jobs:
+  deploy-staging:
+    name: Deploy to staging
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
+      STAGING_API_URL: ${{ secrets.STAGING_API_URL }}
+      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
     steps:
-      - name: Wait for staging to become healthy
+      - name: Check out this commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.23.5'
+
+      - name: Install deployment tools
+        run: npm install --global vercel@66.6.0
+
+      - name: Deploy preview and assign staging domain
         run: |
-          echo "Waiting for staging to become healthy after Vercel deploy..."
-          for i in $(seq 1 30); do
-            http_code=$(curl -s -o /dev/null -w "%{http_code}" \
-              --max-time 10 \
-              "${{ secrets.STAGING_API_URL }}/health" || echo "000")
-            if [ "$http_code" = "200" ]; then
-              echo "Staging is healthy."
-              exit 0
-            fi
-            echo "  attempt $i/30: HTTP $http_code – retrying in 10 s..."
-            sleep 10
-          done
-          echo "Staging did not become healthy within 5 minutes."
-          exit 1
+          set -euo pipefail
+          : "${VERCEL_TOKEN:?Set the VERCEL_TOKEN secret}"
+          : "${VERCEL_ORG_ID:?Set the VERCEL_ORG_ID secret}"
+          : "${VERCEL_PROJECT_ID:?Set the VERCEL_PROJECT_ID secret}"
+          : "${STAGING_DOMAIN:?Set the STAGING_DOMAIN variable}"
+          test "$STAGING_API_URL" = "https://${STAGING_DOMAIN}/api"
+          deployment=$(vercel deploy --yes --json --environment=preview \
+            --meta githubDeployment=1 --meta githubCommitRef=main \
+            --env "GIT_SHA=$GITHUB_SHA")
+          url=$(echo "$deployment" | jq -er '.url // .deployment.url')
+          [[ "$url" == https://* ]] || url="https://$url"
+          vercel alias set "$url" "$STAGING_DOMAIN"
+
+      - name: Verify the deployed commit and database
+        run: bash scripts/deploy/check-health.sh "$STAGING_API_URL" "$GITHUB_SHA"
 
   smoke-tests:
-    name: Post-deploy smoke tests
-    needs: wait-for-staging
+    name: Smoke tests (staging)
+    needs: deploy-staging
     uses: ./.github/workflows/smoke-tests.yml
     secrets: inherit
+
+  verify-staging:
+    name: Verify staging after smoke tests
+    needs: smoke-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify staging still serves the tested commit
+        env:
+          STAGING_API_URL: ${{ secrets.STAGING_API_URL }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: bash scripts/deploy/check-health.sh "$STAGING_API_URL" "$GITHUB_SHA"

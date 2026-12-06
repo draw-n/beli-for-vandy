@@ -1,75 +1,154 @@
-name: Deploy to production
-
-# Triggered by pushing a release tag (v*) or by a manual workflow dispatch.
-# The "production" GitHub Environment requires a reviewer to approve before
-# the deploy step runs, acting as the approval gate described in the spec.
-#
-# Required secrets (repository-level):
-#   VERCEL_PRODUCTION_DEPLOY_HOOK_URL - Vercel deploy-hook URL for the
-#                                      production project (Settings -> Git ->
-#                                      Deploy Hooks in the Vercel dashboard).
-#   PRODUCTION_API_URL                - https://beli-for-vandy-sigma.vercel.app/api
-#
-# Required GitHub Environment:
-#   production - configure a required reviewer so the deploy step waits
-#                for human approval before proceeding.
+name: Release and deploy
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to retry
+        required: true
+        type: string
 
 permissions:
   contents: read
   actions: read
 
 jobs:
-  verify-staging-green:
-    name: Verify staging smoke tests passed
+  verify:
+    name: Verify release and staging
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      sha: ${{ steps.release.outputs.sha }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
     steps:
-      - name: Check latest staging deploy status
+      - name: Check out main and tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate tag and matching staging run
+        id: release
         env:
+          TAG: ${{ inputs.tag || github.ref_name }}
           GH_TOKEN: ${{ github.token }}
+          STAGING_API_URL: ${{ secrets.STAGING_API_URL }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: |
-          conclusion=$(gh api --method GET \
-            "repos/${{ github.repository }}/actions/workflows/deploy-staging.yml/runs" \
-            -f branch=main \
-            -f status=completed \
-            -f per_page=1 \
-            --jq '.workflow_runs[0].conclusion')
-          echo "Latest staging deploy conclusion: $conclusion"
-          if [ "$conclusion" != "success" ]; then
-            echo "::error::Latest staging deploy did not succeed (conclusion: ${conclusion})."
-            echo "::error::Fix and re-run the staging workflow before promoting to production."
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc(0|[1-9][0-9]*))?$ ]]; then
+            echo "::error::Use vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rcN."
             exit 1
           fi
+          sha=$(git rev-parse --verify "refs/tags/${TAG}^{commit}")
+          git merge-base --is-ancestor "$sha" origin/main
+          latest=$(gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-staging.yml/runs?branch=main&per_page=100" \
+            --jq "[.[].workflow_runs[] | select(.head_sha == \"$sha\" and (.event == \"push\" or .event == \"workflow_dispatch\"))] | sort_by(.created_at) | last | .conclusion // \"missing\"")
+          if [ "$latest" != success ]; then
+            echo "::error::The latest staging run for $sha is not successful: $latest."
+            exit 1
+          fi
+          bash scripts/deploy/check-health.sh "$STAGING_API_URL" "$sha"
+          git show "${sha}:CHANGELOG.md" > "$RUNNER_TEMP/changelog.md"
+          bash scripts/deploy/release-notes.sh "$TAG" "$RUNNER_TEMP/changelog.md" > "$RUNNER_TEMP/release-notes.md"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [[ "$TAG" == *-rc* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save release notes
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
 
-  deploy:
-    name: Deploy to production
+  production:
+    name: Approve and deploy production
+    needs: verify
+    if: needs.verify.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
-    needs: verify-staging-green
-    environment: production # waits for reviewer approval before proceeding
-
+    timeout-minutes: 30
+    environment: production
+    concurrency:
+      group: staging-deployment
+      cancel-in-progress: false
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      STAGING_API_URL: ${{ secrets.STAGING_API_URL }}
+      PRODUCTION_API_URL: ${{ secrets.PRODUCTION_API_URL }}
+      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+      RELEASE_SHA: ${{ needs.verify.outputs.sha }}
+      RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Trigger production deploy via Vercel deploy hook
+      - name: Check out the tested commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.23.5'
+      - name: Install Vercel CLI
+        run: npm install --global vercel@66.6.0
+      - name: Recheck staging after approval
+        run: bash scripts/deploy/check-health.sh "$STAGING_API_URL" "$RELEASE_SHA"
+      - name: Build production without assigning production domains
+        id: deploy
         run: |
-          curl -f -s -X POST "${{ secrets.VERCEL_PRODUCTION_DEPLOY_HOOK_URL }}"
+          set -euo pipefail
+          : "${VERCEL_TOKEN:?Set the VERCEL_TOKEN secret}"
+          : "${VERCEL_ORG_ID:?Set the VERCEL_ORG_ID secret}"
+          : "${VERCEL_PROJECT_ID:?Set the VERCEL_PROJECT_ID secret}"
+          deployment=$(vercel deploy --yes --json --prod --skip-domain --env "GIT_SHA=$RELEASE_SHA")
+          url=$(echo "$deployment" | jq -er '.url // .deployment.url')
+          [[ "$url" == https://* ]] || url="https://$url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Verify production build before promotion
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+        run: bash scripts/deploy/check-health.sh "${DEPLOYMENT_URL}/api" "$RELEASE_SHA"
+      - name: Recheck staging and promote
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          set -euo pipefail
+          bash scripts/deploy/check-health.sh "$STAGING_API_URL" "$RELEASE_SHA"
+          test "$(gh api "repos/${GITHUB_REPOSITORY}/commits/${RELEASE_TAG}" --jq .sha)" = "$RELEASE_SHA"
+          vercel promote "$DEPLOYMENT_URL" --yes
+          bash scripts/deploy/check-health.sh "$PRODUCTION_API_URL" "$RELEASE_SHA"
 
-      - name: Wait for production to become healthy
+  publish:
+    name: Publish GitHub release
+    needs: [verify, production]
+    if: always() && needs.verify.result == 'success' && (needs.production.result == 'success' || (needs.verify.outputs.prerelease == 'true' && needs.production.result == 'skipped'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release notes
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: release-notes
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          RELEASE_SHA: ${{ needs.verify.outputs.sha }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
         run: |
-          echo "Waiting for production to become healthy..."
-          for i in $(seq 1 30); do
-            http_code=$(curl -s -o /dev/null -w "%{http_code}" \
-              --max-time 10 \
-              "${{ secrets.PRODUCTION_API_URL }}/health" || echo "000")
-            if [ "$http_code" = "200" ]; then
-              echo "Production is healthy."
-              exit 0
-            fi
-            echo "  attempt $i/30: HTTP $http_code - retrying in 10 s..."
-            sleep 10
-          done
-          echo "Production did not become healthy within 5 minutes."
-          exit 1
+          set -euo pipefail
+          test "$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha)" = "$RELEASE_SHA"
+          args=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file release-notes.md)
+          if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
+          gh release create "$TAG" "${args[@]}"

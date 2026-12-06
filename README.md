@@ -79,6 +79,9 @@ beli-for-vandy/
 
 ## Installation
 
+For the local container stack, after the one-time environment setup below, run
+`docker compose up --build` from the repository root.
+
 ### Backend
 
 Use Python 3.12 and install the pinned development dependencies:
@@ -149,11 +152,11 @@ frontend and backend build instructions in [`frontend/Dockerfile`](frontend/Dock
 and [`backend/Dockerfile`](backend/Dockerfile). The Docker Images GitHub Actions workflow
 builds both images and publishes them to GHCR on pushes to `main`.
 
-Production hosting is also containerized: `vercel.json` defines separate frontend and
-backend container services and routes `/api/*` to the backend and other requests to the
-frontend. MongoDB Atlas remains the managed production database; only the application
-services are containerized. There is no separate non-containerized frontend/backend
-hosting split. See [`vercel.json`](vercel.json) for the production routing configuration.
+Vercel builds separate frontend and backend container services from `vercel.json` and
+routes `/api/*` to the backend. Preview staging and Production use separate MongoDB
+databases and environment settings. Vercel rebuilds the tested commit for Production;
+this is **not** promotion of the identical staging image. See the
+[operations runbook](docs/ops/RUNBOOK.md) for the setup, gating, and release procedure.
 
 The frontend image serves static files; Vercel routes `/api/*` directly to the
 backend using the checked-in service rewrite. Docker Compose mounts a separate
@@ -178,7 +181,7 @@ failure:
 4. Run backend and frontend unit tests as separately named steps.
 5. Run FastAPI route/database integration tests with `mongomock-motor`.
 6. Run the review API integration test against a disposable MongoDB service container.
-7. Generate coverage reports, enforcing 65% backend coverage and the configured frontend thresholds.
+7. Generate coverage reports, enforcing 70% backend coverage and the configured frontend thresholds.
 8. Build the production Angular application.
 
 The parallel `Security gate` runs Semgrep SAST, pip-audit, npm audit, and full-history
@@ -215,7 +218,7 @@ backend/.venv/bin/python -m pytest \
 REAL_MONGODB_URI=mongodb://localhost:27017/beli_integration_test \
   backend/.venv/bin/python -m pytest backend/tests/test_review_real_database.py
 backend/.venv/bin/python -m pytest --cov=backend --cov-config=.coveragerc \
-  --cov-report=term-missing --cov-fail-under=65
+  --cov-report=term-missing --cov-fail-under=70
 cd frontend && npm run test:coverage && npm run build
 ```
 
@@ -236,6 +239,45 @@ The active `main` ruleset requires pull requests, one approving review, and both
 exact job check contexts stored by the ruleset. It blocks direct and force pushes,
 applies to repository administrators, and has no bypass actors. Beginning October 13,
 2026, all Sprint 3 work must reach `main` through this reviewed pull-request path.
+
+## Environments and releases
+
+- **Production:** https://beli-for-vandy-sigma.vercel.app (verify before grading).
+- **Staging:** not yet provisioned; set the URL after following the
+  [operations runbook](docs/ops/RUNBOOK.md).
+- **Grader accounts:** the team must create dedicated production accounts and
+  share credentials privately with graders. Do not commit credentials.
+
+Every merge to `main` triggers a Preview deployment and staging smoke tests. After
+the feature freeze on Sunday, December 6, 2026, merge only bug fixes, tests, and
+documentation through the existing review and CI rules. Teammates enforce this
+policy during review; it is not automatically classified by CI.
+
+Use semantic tags such as `v1.0.0-rc1` and `v1.0.0`. A release candidate is
+published as a GitHub prerelease only after its exact commit passes staging;
+it never deploys to Production. A stable tag requires a successful staging run
+for that same commit and a `production` environment approval before deployment
+and GitHub Release publication. The release notes come from the matching
+version section in [CHANGELOG.md](CHANGELOG.md). The target is RC1 on December 6
+and Production v1.0.0 on December 8; neither is deployed merely by this document.
+
+## User guide
+
+1. Register or sign in with an existing account.
+2. Open **Locations**, select a dining hall, and browse its reviews.
+3. Sign in to rate a dining experience and submit a review.
+4. Use **Friends** to find and follow users, then view their activity in the
+   friend feed. Save dishes to your favorites and view your rankings.
+
+Screenshots are not yet available; add current, privacy-safe screenshots before
+the final submission.
+
+## Future work
+
+- Let users follow someone directly from a review (#78).
+- Clarify which users are already followed on Discover (#79).
+- Improve the visual separation of the favorites section (#80).
+- Enforce the 1–10 rating range in the backend API.
 
 For course evidence, retain the CI rollout pull request's failed run and its corrective
 commit. The first run exposed genuine pre-existing frontend type/test failures; the follow-up
