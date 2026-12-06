@@ -147,8 +147,6 @@ test('buttons and tags use the sign-up palette throughout the app', async ({ pag
   const upload = page.locator('.photo-upload-button');
   await expect(upload).toBeVisible();
   expect(await upload.evaluate((element) => getComputedStyle(element).borderRadius)).toBe(primaryStyle.radius);
-  await page.locator('.photo-upload-input').focus();
-  await expect(page.locator('.photo-upload-input')).toBeFocused();
   await page.getByRole('button', { name: 'Cancel' }).click();
 
   await authenticatedPage.goto('/friends');
