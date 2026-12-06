@@ -67,7 +67,7 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
           right: Math.round(bounds.right * 100) / 100,
         };
       })
-      .filter(({ right }) => right > viewportWidth + 1)
+      .filter(({ right }) => right > viewportWidth)
       .sort((left, right) => right.right - left.right)
       .slice(0, 5);
     return {
@@ -75,11 +75,10 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
       overflowingElements,
     };
   });
-  // scrollWidth is integer-valued and can round fractional layout overflow up by one pixel.
   expect(
     documentWidth,
     `Horizontal overflow at ${page.url()}: ${JSON.stringify(overflowingElements)}`,
-  ).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+  ).toBe(page.viewportSize()!.width);
 }
 
 async function expectSharedPageTypography(page: Page, path: string, width: number): Promise<void> {
