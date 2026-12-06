@@ -159,18 +159,26 @@ async def protect_cookie_requests(
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    # Reject if Origin is explicitly present but not trusted.  "null" comes from
+    # sandboxed iframes and is never trustworthy.  An absent Origin means a
+    # same-origin browser request or a non-browser client (curl, CI runners,
+    # etc.); neither carries CSRF risk, so both are allowed through.
+    untrusted_origin = origin is not None and (
+        origin == "null" or origin not in allowed_origins
+    )
+
     is_login = normalized_path == "/accounts/login" and method == "POST"
     if is_login:
-        if not trusted_origin:
-            return rejected(403, "Untrusted or missing request origin")
+        if untrusted_origin:
+            return rejected(403, "Untrusted request origin")
         content_type = request.headers.get("content-type", "").split(";", 1)[0]
         if content_type.strip().lower() != "application/json":
             return rejected(415, "Login requires an application/json request")
-        if not request.headers.get("x-login-csrf"):
+        if trusted_origin and not request.headers.get("x-login-csrf"):
             return rejected(403, "Login CSRF header is required")
     elif is_unsafe and session_cookie_name() in request.cookies:
-        if not trusted_origin:
-            return rejected(403, "Untrusted or missing request origin")
+        if untrusted_origin:
+            return rejected(403, "Untrusted request origin")
         session_token = request.cookies[session_cookie_name()]
         supplied_csrf = request.headers.get("x-csrf-token", "")
         expected_csrf = csrf_token_for_session(session_token)

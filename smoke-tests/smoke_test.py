@@ -20,12 +20,11 @@ PASSWORD = os.environ["STAGING_TEST_PASSWORD"]
 
 TIMEOUT = 30
 
-# Derive the trusted frontend origin from the API base URL.
-# STAGING_API_URL is e.g. https://beli-for-vandy-sigma.vercel.app/api
-_ORIGIN = BASE_URL.removesuffix("/api").rstrip("/")
-
-# Headers the CSRF middleware requires on every login request.
-_LOGIN_HEADERS = {"Origin": _ORIGIN, "X-Login-CSRF": "smoke-test"}
+# Non-browser clients don't send an Origin header, so the CSRF middleware
+# passes them through without an origin check.  X-Login-CSRF is still sent
+# as the double-submit marker required for browser login requests; it is
+# harmless (and ignored) for non-browser callers.
+_LOGIN_HEADERS = {"X-Login-CSRF": "smoke-test"}
 
 
 def _new_session() -> tuple[httpx.Client, str, str]:
@@ -82,12 +81,12 @@ def test_api_reachable():
 
 def test_login():
     """POST /accounts/login sets a session cookie and returns the account."""
-    with httpx.Client(timeout=TIMEOUT) as client:
-        r = client.post(
-            f"{BASE_URL}/accounts/login",
-            json={"username": USERNAME, "password": PASSWORD},
-            headers=_LOGIN_HEADERS,
-        )
+    r = httpx.post(
+        f"{BASE_URL}/accounts/login",
+        json={"username": USERNAME, "password": PASSWORD},
+        headers=_LOGIN_HEADERS,
+        timeout=TIMEOUT,
+    )
     assert r.status_code == 200, f"Login failed ({r.status_code}): {r.text}"
     body = r.json()
     assert body.get("uuid"), "Login response missing uuid"
@@ -96,12 +95,12 @@ def test_login():
 
 def test_login_bad_credentials_rejected():
     """POST /accounts/login with wrong password returns 401."""
-    with httpx.Client(timeout=TIMEOUT) as client:
-        r = client.post(
-            f"{BASE_URL}/accounts/login",
-            json={"username": USERNAME, "password": "definitely-wrong-password"},
-            headers=_LOGIN_HEADERS,
-        )
+    r = httpx.post(
+        f"{BASE_URL}/accounts/login",
+        json={"username": USERNAME, "password": "definitely-wrong-password"},
+        headers=_LOGIN_HEADERS,
+        timeout=TIMEOUT,
+    )
     assert r.status_code == 401, (
         f"Expected 401 for bad credentials, got {r.status_code}: {r.text}"
     )
@@ -114,9 +113,10 @@ def test_login_bad_credentials_rejected():
 def test_review_journey():
     """Login → list locations → submit a review → verify it is stored → clean up."""
     client, csrf_token, user_uuid = _new_session()
-    # Unsafe methods (POST, DELETE) require Origin + X-CSRF-Token alongside the
-    # session cookie that the client's cookie jar carries automatically.
-    auth_headers = {"Origin": _ORIGIN, "X-CSRF-Token": csrf_token}
+    # Unsafe methods require X-CSRF-Token alongside the session cookie that the
+    # client's cookie jar carries automatically.  No Origin header is needed
+    # because the middleware only blocks explicitly untrusted browser origins.
+    auth_headers = {"X-CSRF-Token": csrf_token}
 
     locs_r = client.get(f"{BASE_URL}/locations/")
     assert locs_r.status_code == 200, (
