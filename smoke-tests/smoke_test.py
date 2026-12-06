@@ -7,6 +7,7 @@ Required environment variables:
   STAGING_TEST_PASSWORD    Password of the dedicated staging smoke-test account.
   STAGING_FRONTEND_ORIGIN  Optional trusted frontend origin, including scheme
                            and port. Defaults to the staging API's origin.
+  VERCEL_AUTOMATION_BYPASS_SECRET  Optional Vercel deployment protection bypass.
 """
 
 import os
@@ -30,8 +31,12 @@ TIMEOUT = 30
 
 @pytest.fixture
 def client():
+    headers = {"Origin": FRONTEND_ORIGIN}
+    bypass_secret = os.environ.get("VERCEL_AUTOMATION_BYPASS_SECRET")
+    if bypass_secret:
+        headers["x-vercel-protection-bypass"] = bypass_secret
     with httpx.Client(
-        headers={"Origin": FRONTEND_ORIGIN},
+        headers=headers,
         timeout=TIMEOUT,
     ) as session:
         yield session
@@ -103,6 +108,12 @@ def test_login_bad_credentials_rejected(client):
     )
     assert r.status_code == 401, (
         f"Expected 401 for bad credentials, got {r.status_code}: {r.text}"
+    )
+    assert r.headers.get("content-type", "").split(";")[0] == "application/json", (
+        "Expected an application JSON response for bad credentials"
+    )
+    assert r.json().get("detail") == "Invalid username or password", (
+        f"Expected application credential rejection, got: {r.text}"
     )
 
 

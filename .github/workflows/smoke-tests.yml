@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       staging_api_url:
-        description: "Base URL of the staging API (no trailing slash)"
+        description: "Optional URL; must match the configured STAGING_API_URL"
         required: false
         type: string
 
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       staging_api_url:
-        description: "Base URL of the staging API (no trailing slash)"
+        description: "Optional URL; must match the configured STAGING_API_URL"
         required: false
         type: string
 
@@ -40,8 +40,17 @@ jobs:
 
       - name: Run smoke tests against staging
         env:
-          STAGING_API_URL: ${{ inputs.staging_api_url || secrets.STAGING_API_URL }}
+          STAGING_API_URL: ${{ secrets.STAGING_API_URL }}
+          REQUESTED_STAGING_API_URL: ${{ inputs.staging_api_url }}
           STAGING_TEST_USERNAME: ${{ secrets.STAGING_TEST_USERNAME }}
           STAGING_TEST_PASSWORD: ${{ secrets.STAGING_TEST_PASSWORD }}
           STAGING_FRONTEND_ORIGIN: ${{ vars.STAGING_FRONTEND_ORIGIN }}
-        run: python -m pytest smoke-tests/smoke_test.py -v --tb=short
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          set -euo pipefail
+          : "${STAGING_API_URL:?Set the STAGING_API_URL secret}"
+          if [ -n "$REQUESTED_STAGING_API_URL" ] && [ "$REQUESTED_STAGING_API_URL" != "$STAGING_API_URL" ]; then
+            echo "::error::Requested staging URL must match the configured STAGING_API_URL."
+            exit 1
+          fi
+          python -m pytest smoke-tests/smoke_test.py -v --tb=short

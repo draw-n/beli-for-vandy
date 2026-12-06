@@ -1,128 +1,133 @@
-# Beli for Vanderbilt – Operations Runbook
+# Operations and releases
 
-## System overview
+## Current state
 
-| Component | Technology | URL / Host |
-|-----------|-----------|-----------|
-| Frontend | Angular (Docker on Vercel) | https://beli-for-vandy-sigma.vercel.app |
-| Backend API | FastAPI (Docker on Vercel) | https://beli-for-vandy-sigma.vercel.app/api |
-| Database | MongoDB Atlas (M0 free tier) | Atlas dashboard (project owner access) |
-| Container registry | GitHub Container Registry | `ghcr.io/draw-n/beli-for-vandy` |
-| CI / CD | GitHub Actions | `.github/workflows/` |
+Production is documented at https://beli-for-vandy-sigma.vercel.app. Staging has
+not yet been provisioned; do not treat Production as staging. The workflows in
+this repository take effect only after they are merged into `main` and their
+external configuration is complete.
 
-**Who has access:** Vercel project is owned by the `draw-n` GitHub organization; Atlas cluster is managed by the project owner. All team members should have read access to GitHub Actions logs.
+Vercel builds the frontend and backend container services from the same commit
+twice: once with Preview settings and once with Production settings. The staging
+and Production databases must be separate. **The Production image is a rebuild,
+not the identical image tested on staging.** This is the chosen Vercel tradeoff:
+[promoting a Preview deployment rebuilds it](https://vercel.com/docs/deployments/promoting-a-deployment)
+with Production settings, while promoting a staged Production deployment
+without rebuilding keeps its Production configuration. Therefore this setup
+does not satisfy a strict build-once/deploy-many image requirement.
 
-**Health endpoint:** `GET /api/health` returns JSON with `status`, `version`, `commit_sha`, and `database` fields. `status: "ok"` means the API and database are both reachable.
-It does not check the frontend container; also open the deployed frontend after a
-deployment and confirm the page loads.
+## One-time setup
 
----
+An owner must complete these steps before the new workflows can deploy:
 
-## Deploy to staging
+1. In Vercel, use the existing project and disable Git-triggered automatic
+   deployments **before merging** this change, so a `main` merge cannot
+   automatically overwrite Production. Git deployments are also disabled in
+   `vercel.json`; GitHub Actions explicitly deploys using the Vercel CLI. Do
+   not enable another deploy hook or automatic Production deployment. Use the
+   existing project with a prior deployment: Vercel treats the first deployment
+   of a new project as Production even when Preview is requested.
+2. Add a dedicated staging hostname to the project, for example
+   `staging.example.com`, and configure DNS as Vercel instructs. The hostname
+   must be distinct from the Production domain. Reserve and verify it before
+   using it. In GitHub repository variables, set `STAGING_DOMAIN` to the
+   hostname only, without `https://` or a path. Set repository secret
+   `STAGING_API_URL` to `https://<staging-hostname>/api`.
+3. In Vercel project settings, set Preview variables for staging, including a
+   staging-only `MONGODB_URI` with an explicit database name, `CORS_ORIGINS`
+   containing the exact staging HTTPS origin, `APP_ENVIRONMENT=production`, and
+   `SESSION_COOKIE_SECURE=true`. Set the corresponding Production variables
+   independently, using a **different** MongoDB database and the exact
+   Production origin. Never copy Production data or credentials into staging.
+   See `backend/.env.example` and `docs/security/session-deployment.md`.
+4. Create only the necessary dining-location data and dedicated grader accounts
+   in Production. Share grader credentials privately. Create the staging
+   smoke-test account and test data separately; configure GitHub repository
+   secrets `STAGING_TEST_USERNAME` and `STAGING_TEST_PASSWORD`. The existing
+   seed script deletes/replaces users and uses a known demo password: **never
+   run it against Production**.
+5. Create a Vercel token with access to this project. Configure GitHub secrets
+   `VERCEL_TOKEN`, `VERCEL_ORG_ID`, and `VERCEL_PROJECT_ID`; the latter two
+   can be found in the local `.vercel/project.json` after linking the project.
+   Set `PRODUCTION_API_URL` to `https://beli-for-vandy-sigma.vercel.app/api`
+   after confirming the actual Production URL. Do not commit tokens or IDs.
+6. Configure a GitHub environment named `production` with at least one required
+   reviewer, prevent self-approval if available, and restrict allowed refs
+   appropriately for release tags and manual runs from `main`. Without these
+   external settings, the workflow's `environment` declaration alone does not
+   provide an approval gate. Confirm branch protection still requires an
+   approving teammate and both `Quality gate` and `Security gate`.
+7. If Vercel Deployment Protection is enabled, create a
+   [Protection Bypass for Automation](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation)
+   secret for the project and store it as the GitHub repository secret
+   `VERCEL_AUTOMATION_BYPASS_SECRET`. Smoke and health checks send it in the
+   `x-vercel-protection-bypass` header; interactive access remains protected.
+   The secret grants bypass access to all deployments in the project, so
+   restrict access and rotate it if exposed. If protection is disabled, leave
+   the GitHub secret unset.
+8. After merging, watch **Deploy to staging** and verify that the staging URL
+   loads, `/api/health` reports `status: ok`, the expected `commit_sha`, and a
+   reachable staging database, and all smoke tests pass. Add the actual URL to
+   the README. Verify Production did not change.
 
-Staging and production share a single Vercel project; every push to `main` triggers a Vercel auto-deploy.
+If staging and its frontend have different origins, set GitHub variable
+`STAGING_FRONTEND_ORIGIN` to the exact trusted origin and include it in the
+staging backend's `CORS_ORIGINS`. The standard setup uses one origin.
+The manual or reusable smoke workflow accepts a URL input only when it matches
+the configured `STAGING_API_URL`; this prevents sending credentials and the
+bypass secret to an arbitrary host.
 
-1. Merge a PR into `main`. Vercel starts building automatically.
-2. The **Deploy to staging** GitHub Actions workflow (`deploy-staging.yml`) triggers automatically after the **Docker CI/CD** workflow completes successfully on `main`. It:
-   - Polls `GET /api/health` up to 30 times (10 s apart, ~5 min total) until `200 OK`.
-   - Runs the full smoke-test suite (`smoke-tests.yml`) against staging once healthy.
-3. Watch progress in **Actions → Deploy to staging** on GitHub. A green check means staging is live and smoke tests passed.
+## Staging and release procedure
 
-**Expected duration:** Vercel build ~2–4 min; health poll + smoke tests ~1–3 min extra.
+Every push to `main` deploys a Preview build and runs the authenticated smoke
+suite against the staging domain. It checks the health response's full commit
+SHA and database status before and after the suite. A newer deployment can
+replace staging, so the release checks require the release commit to still be
+the one served by staging. Only the latest staging run for that commit is used.
+The branch-protection quality and security checks remain the merge gate.
+Staging and Production jobs share a concurrency group to avoid changing staging
+during promotion. GitHub may replace an older pending run when a newer run is
+queued, so confirm the intended commit's staging run succeeded before tagging.
 
-The smoke tests use the origin of `STAGING_API_URL` as the frontend origin.
-If the frontend uses a different origin, set the GitHub Actions repository
-variable `STAGING_FRONTEND_ORIGIN` to its exact origin (scheme, host, and
-non-default port, with no path). That origin must also be listed in the
-staging backend's `CORS_ORIGINS`. The tests use the session cookie and CSRF
-token and log out when finished.
+1. At feature freeze, review and merge only bug fixes, tests, or documentation.
+   Prepare the relevant `## [1.0.0-rc1]` or `## [1.0.0]` section in
+   `CHANGELOG.md`, including features, known issues, and how graders receive
+   access. Change its `Planned` marker to the actual release date only when
+   appropriate; do not put passwords in release notes.
+2. Merge that change to `main` with teammate approval and green CI, then wait
+   for **Deploy to staging** to pass for that exact merge commit.
+3. On a local checkout, fetch `main` and create an annotated tag on that
+   verified commit, e.g. `git tag -a v1.0.0-rc1 <commit-sha> -m "v1.0.0-rc1"`,
+   then push that tag with `git push origin v1.0.0-rc1`. The tag is separate
+   from the protected branch; never push commits directly to `main`.
+4. The RC workflow publishes a GitHub **prerelease** after the matching staging
+   checks. It does not deploy to Production. Stable tags such as `v1.0.0`
+   require an approved `production` environment, rebuild the tested commit
+   with Production variables without assigning the domain, check its health,
+   recheck staging, promote, check Production health, and publish the GitHub
+   Release. Approval and database separation are external prerequisites.
+5. If a tag-triggered run fails, fix the cause and use **Release and deploy →
+   Run workflow** on `main` with the existing tag. Do not move an existing
+   release tag. If staging has moved to another commit, redeploy and retest the
+   desired commit through an approved process before retrying; the normal
+   manual staging workflow deploys the current `main` commit only.
 
----
+The tag must point to a commit on `main`, and the matching changelog section
+must be nonempty. RC and stable versions are limited to
+`vMAJOR.MINOR.PATCH[-rcN]`. Tagging alone does not override the approval gate.
+The health endpoint verifies the commit and database connectivity, not image
+identity or all user journeys.
 
-## Promote to production
+## Rollback and troubleshooting
 
-Production uses the same Vercel project (auto-deploy is off for non-`main` branches). The deploy is triggered manually via a Vercel deploy hook protected behind a GitHub Environment approval gate.
+Use Vercel's Production deployment history and its rollback operation to return
+to a previously served Production deployment. Verify the public frontend and
+`/api/health` afterward. Rollback does not restore database contents; use a
+verified Atlas backup if data restoration is needed.
 
-### Steps
-
-1. Confirm the **Deploy to staging** workflow is green for the commit you want to promote.
-2. Create and push a release tag, or trigger the workflow manually:
-
-   ```bash
-   # Option A – tag-based release
-   git tag v1.2.3
-   git push origin v1.2.3
-   ```
-
-   ```
-   # Option B – manual dispatch
-   GitHub → Actions → "Deploy to production" → Run workflow
-   ```
-
-3. GitHub opens a **required reviewer** prompt for the `production` environment. A project owner must approve before the deploy step runs.
-4. After approval the workflow:
-   - Calls the Vercel deploy hook (`VERCEL_PRODUCTION_DEPLOY_HOOK_URL` secret).
-   - Polls `GET /api/health` (same 30-attempt loop as staging).
-5. Verify the production health endpoint manually:
-
-   ```
-   curl https://beli-for-vandy-sigma.vercel.app/api/health
-   ```
-
-   Confirm `"status": "ok"` and that `commit_sha` matches the expected Git SHA.
-
----
-
-## Roll back
-
-Vercel keeps a full history of past deployments.
-
-1. Open the [Vercel dashboard](https://vercel.com) → **draw-n** org → **beli-for-vandy** project → **Deployments**.
-2. Find the last known-good deployment (look for the deployment just before the bad one).
-3. Click **⋮ → Promote to Production** on that deployment.
-4. Vercel instantly routes production traffic to the old build — no rebuild required.
-5. Confirm rollback by polling `/api/health` and checking that `commit_sha` reflects the older commit.
-
-If the bad deployment corrupted database documents, restore from an Atlas point-in-time snapshot (Atlas → Cluster → **Backup** tab).
-
----
-
-## Where to look
-
-| Signal | Where |
-|--------|-------|
-| Application logs (stdout/stderr) | Vercel dashboard → **beli-for-vandy** project → **Logs** tab (filter by service: `backend`) |
-| CI pipeline failures | GitHub → **Actions** tab; each workflow run has step-level logs |
-| Smoke test results | **Actions → Deploy to staging → Post-deploy smoke tests** job |
-| Database metrics / alerts | MongoDB Atlas → Cluster → **Metrics** tab |
-| Vercel build errors | Vercel dashboard → deployment detail page |
-
----
-
-## Known failure modes
-
-### Cold start / first request slow
-Vercel container services sleep after inactivity on free-tier plans. The first request after a cold start may take 5–15 s. The health-poll loops in both deploy workflows allow for this.
-
-### Frontend unavailable while the API is healthy
-Check Vercel logs for the `frontend` service. An Nginx error about an unresolved
-`backend` hostname means the local Compose proxy configuration was deployed
-instead of the static frontend configuration. Vercel routes `/api/*` using
-`vercel.json`; the frontend container must not depend on Compose DNS.
-
-### MongoDB Atlas M0 free-tier limits
-The free cluster caps connections and storage. If the backend logs `MongoNetworkError` or `ServerSelectionTimeoutError`, check Atlas metrics for connection pool exhaustion or disk usage. No automatic scaling is available on M0; free up space or upgrade the cluster tier.
-
-### Expired or rotated secrets
-If the **Deploy to production** workflow fails with a `curl` error on the deploy-hook step, the `VERCEL_PRODUCTION_DEPLOY_HOOK_URL` secret may have been rotated. Regenerate the hook in the Vercel dashboard (Settings → Git → Deploy Hooks) and update the GitHub secret.
-
-If smoke tests fail with `401` on login, check that `STAGING_TEST_USERNAME` / `STAGING_TEST_PASSWORD` still match a valid account on staging.
-
-If login fails with `403` for an untrusted origin, check that the smoke-test
-frontend origin exactly matches an entry in the staging backend's `CORS_ORIGINS`.
-
-### Vercel deployment blocked
-Vercel rejects pushes from GitHub accounts that are not members of the Vercel project. Add any new contributor's GitHub account to the Vercel project (Settings → Members) or use a service-account commit author.
-
-### CI quality gate failures
-The `quality-gate` job enforces 70 % test coverage. A drop below the threshold blocks merges. Run `python -m pytest --cov=. --cov-fail-under=70` locally to debug before pushing.
+If health fails, check Vercel build/runtime logs, MongoDB connectivity, the
+environment-specific configuration, deployment protection, and the reported
+commit SHA. The endpoint can return HTTP 200 with a degraded database; the
+workflow checks the JSON body rather than HTTP status alone. If login fails,
+verify the staging test account and exact CORS origin. If a release fails,
+inspect its staging run and approval status before retrying.
