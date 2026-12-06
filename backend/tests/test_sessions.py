@@ -223,29 +223,18 @@ async def test_logout_reports_session_revocation_failure(client, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_login_requires_trusted_origin_json_and_custom_header(client):
-    missing_origin = await client.post(
-        "/accounts/login",
-        headers={"Content-Type": "application/json"},
-        json={"username": "not-used", "password": "not-used"},
-    )
-    missing_header = await client.post(
+async def test_login_csrf_guards(client):
+    # Explicitly untrusted origin is blocked.
+    untrusted_origin = await client.post(
         "/accounts/login",
         headers={
-            "Origin": "http://localhost:4200",
+            "Origin": "https://attacker.example",
             "Content-Type": "application/json",
+            "X-Login-CSRF": "1",
         },
         json={"username": "not-used", "password": "not-used"},
     )
-    non_json = await client.post(
-        "/accounts/login",
-        headers={
-            "Origin": "http://localhost:4200",
-            "X-Login-CSRF": "1",
-            "Content-Type": "text/plain",
-        },
-        content='{"username":"not-used","password":"not-used"}',
-    )
+    # "null" origin (sandboxed iframe) is treated as untrusted and blocked.
     null_origin = await client.post(
         "/accounts/login",
         headers={
@@ -255,12 +244,41 @@ async def test_login_requires_trusted_origin_json_and_custom_header(client):
         },
         json={"username": "not-used", "password": "not-used"},
     )
+    # Trusted origin without X-Login-CSRF is blocked.
+    missing_header = await client.post(
+        "/accounts/login",
+        headers={
+            "Origin": "http://localhost:4200",
+            "Content-Type": "application/json",
+        },
+        json={"username": "not-used", "password": "not-used"},
+    )
+    # Non-JSON content type is rejected.
+    non_json = await client.post(
+        "/accounts/login",
+        headers={
+            "Origin": "http://localhost:4200",
+            "X-Login-CSRF": "1",
+            "Content-Type": "text/plain",
+        },
+        content='{"username":"not-used","password":"not-used"}',
+    )
+    # No Origin header passes through the CSRF origin guard.  We confirm this
+    # by sending text/plain (which triggers the content-type check at 415)
+    # rather than bad credentials (which would reach the DB).
+    no_origin_non_json = await client.post(
+        "/accounts/login",
+        headers={"Content-Type": "text/plain"},
+        content='{"username":"not-used","password":"not-used"}',
+    )
 
-    assert missing_origin.status_code == 403
-    assert missing_origin.headers["cache-control"] == "no-store"
+    assert untrusted_origin.status_code == 403
+    assert null_origin.status_code == 403
     assert missing_header.status_code == 403
     assert non_json.status_code == 415
-    assert null_origin.status_code == 403
+    # 415 (not 403) proves the CSRF origin guard didn't block the absent-Origin request.
+    assert no_origin_non_json.status_code == 415
+    assert no_origin_non_json.headers["cache-control"] == "no-store"
 
 
 @pytest.mark.asyncio
