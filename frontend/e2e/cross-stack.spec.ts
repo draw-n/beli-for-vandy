@@ -1,5 +1,4 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createHmac } from 'node:crypto';
 
 interface TestAccount {
   username: string;
@@ -19,18 +18,11 @@ const account = (prefix: string): TestAccount => ({
   homeCity: 'Nashville',
 });
 
-function expiredToken(): string {
-  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
-  const payload = Buffer.from(JSON.stringify({ sub: 'expired-test-user', iat: 1, exp: 2 })).toString('base64url');
-  const signature = createHmac('sha256', 'local-playwright-only-signing-secret')
-    .update(`${header}.${payload}`)
-    .digest('base64url');
-  return `${header}.${payload}.${signature}`;
-}
-
 async function register(page: Page, user: TestAccount): Promise<void> {
   page.on('pageerror', (error) => console.error('Browser page error:', error.message));
   await page.goto('/register');
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Delete account' })).toHaveCount(0);
   await page.getByLabel('Username').fill(user.username);
   await page.getByLabel('First name').fill(user.firstName);
   await page.getByLabel('Last name').fill(user.lastName);
@@ -45,41 +37,48 @@ async function register(page: Page, user: TestAccount): Promise<void> {
   const responseBody = await registrationResponse.json();
   expect(registrationResponse.status(), JSON.stringify(responseBody)).toBe(201);
   expect(responseBody.username).toBe(user.username);
-  await expect(page).toHaveURL(/\/locations$/);
+  await expect(page).toHaveURL(/\/login\?reason=account-created$/);
+  expect(await page.evaluate(() => sessionStorage.getItem('accessToken'))).toBeNull();
 }
 
-async function login(page: Page, user: TestAccount): Promise<{ uuid: string }> {
+async function login(page: Page, user: TestAccount): Promise<{ uuid: string; csrfToken: string }> {
   await page.goto('/login');
   await page.getByLabel('Username').fill(user.username);
   await page.getByLabel('Password').fill(user.password);
   const response = page.waitForResponse((r) => r.url().endsWith('/accounts/login') && r.request().method() === 'POST');
+  const restore = page.waitForResponse((r) =>
+    r.url().endsWith('/accounts/me') && r.request().method() === 'GET' && r.status() === 200,
+  );
   await page.getByRole('button', { name: 'Log in' }).click();
   const loginResponse = await response;
   expect(loginResponse.ok()).toBeTruthy();
   await expect(page).toHaveURL(/\/locations$/);
   const loginPayload = await loginResponse.json();
-  expect(loginPayload.access_token).toBeTruthy();
-  expect(loginPayload.token_type).toBe('bearer');
-  expect(await page.evaluate(() => sessionStorage.getItem('accessToken'))).toBe(loginPayload.access_token);
-  expect(JSON.parse(await page.evaluate(() => sessionStorage.getItem('currentAccount'))).uuid).toBe(loginPayload.uuid);
-  return loginPayload;
+  expect(loginPayload).not.toHaveProperty('access_token');
+  expect(loginPayload).not.toHaveProperty('csrf_token');
+  expect(await page.evaluate(() => sessionStorage.getItem('accessToken'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('currentAccount'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.length)).toBe(0);
+  const me = await restore;
+  const authenticatedAccount = await me.json();
+  expect(authenticatedAccount.uuid).toBe(loginPayload.uuid);
+  expect(authenticatedAccount.csrf_token).toBeTruthy();
+  const sessionCookie = (await page.context().cookies('http://127.0.0.1:18000'))
+    .find((cookie) => cookie.name.endsWith('beli_session'));
+  expect(sessionCookie?.httpOnly).toBe(true);
+  expect(sessionCookie?.expires).toBeGreaterThan(Date.now() / 1000 + 24 * 60 * 60);
+  expect(sessionCookie?.expires).toBeLessThanOrEqual(Date.now() / 1000 + 7 * 24 * 60 * 60 + 60);
+  return { uuid: loginPayload.uuid, csrfToken: authenticatedAccount.csrf_token };
 }
 
 test('Angular completes real account, location, review, friends, and photo HTTP flows against FastAPI', async ({ page, request }) => {
   test.setTimeout(90_000);
-  // FollowApi currently hardcodes localhost:8000. Forward only that request to
-  // this run's isolated FastAPI process, preserving its method, headers, and body.
-  await page.route('http://localhost:8000/follows/**', (route) => {
-    const url = route.request().url().replace('http://localhost:8000', 'http://127.0.0.1:18000');
-    return route.continue({ url });
-  });
   const first = account('first');
   const second = account('second');
 
   await register(page, first);
 
   // Login failure is a real request to FastAPI and should keep the user on login.
-  await page.goto('/login');
   await page.getByLabel('Username').fill(first.username);
   await page.getByLabel('Password').fill('incorrect-password');
   const badLoginResponsePromise = page.waitForResponse((r) => r.url().endsWith('/accounts/login') && r.request().method() === 'POST');
@@ -101,6 +100,7 @@ test('Angular completes real account, location, review, friends, and photo HTTP 
       home_city: second.homeCity,
     },
   });
+
   expect(secondRegistration.status()).toBe(201);
 
   // Angular Discover search and Follow/Unfollow mutations use the real API.
@@ -108,12 +108,16 @@ test('Angular completes real account, location, review, friends, and photo HTTP 
   await page.getByLabel('Search people').fill(second.firstName);
   await expect(page.getByText(`${second.firstName} ${second.lastName}`)).toBeVisible();
   await page.getByRole('button', { name: 'Follow', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Following', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No people found' })).toBeVisible();
   const follows = await request.get('http://127.0.0.1:18000/follows/');
   const relationships = await follows.json();
   expect(relationships).toHaveLength(1);
   expect(relationships[0].from_user_id).toBe(firstLogin.uuid);
+  await page.getByRole('button', { name: /Friends/ }).click();
+  await expect(page.getByRole('button', { name: 'Following', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Following', exact: true }).click();
+  await page.getByRole('button', { name: 'Discover', exact: true }).click();
+  await page.getByLabel('Search people').fill(second.firstName);
   await expect(page.getByRole('button', { name: 'Follow', exact: true })).toBeVisible();
   expect((await (await request.get('http://127.0.0.1:18000/follows/')).json())).toHaveLength(0);
   await page.getByRole('link', { name: 'Dining', exact: true }).click();
@@ -143,15 +147,15 @@ test('Angular completes real account, location, review, friends, and photo HTTP 
   await expect(page.getByAltText('Selected food photo preview')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Submit review' })).toBeEnabled();
 
-  const token = await page.evaluate(() => sessionStorage.getItem('accessToken'));
+  const csrfToken = firstLogin.csrfToken;
   const uploadResponse = page.waitForResponse((r) => r.url().endsWith('/photos/') && r.request().method() === 'POST');
   const createResponse = page.waitForResponse((r) => r.url().endsWith('/reviews/') && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Submit review' }).click();
   const uploaded = await uploadResponse;
   expect(uploaded.status(), await uploaded.text()).toBe(201);
-  expect(uploaded.request().headers()['authorization']).toBe(`Bearer ${token}`);
+  expect(uploaded.request().headers()['x-csrf-token']).toBe(csrfToken);
   const created = await createResponse;
-  expect(created.request().headers()['authorization']).toBe(`Bearer ${token}`);
+  expect(created.request().headers()['x-csrf-token']).toBe(csrfToken);
   const successReceivedAt = process.hrtime.bigint();
   expect(created.status()).toBe(200);
   const savedReview = await created.json();
@@ -170,14 +174,13 @@ test('Angular completes real account, location, review, friends, and photo HTTP 
   const image = await request.get(`http://127.0.0.1:18000/photos/${savedReview.photo_ids[0]}`);
   expect(image.ok()).toBeTruthy();
   expect(image.headers()['content-type']).toMatch(/^image\//);
-  const expiredUpload = await request.post('http://127.0.0.1:18000/photos/', {
-    headers: { Authorization: `Bearer ${expiredToken()}` },
+  const unauthenticatedUpload = await request.post('http://127.0.0.1:18000/photos/', {
     multipart: { file: { name: 'expired.png', mimeType: 'image/png', buffer: png } },
   });
-  expect(expiredUpload.status()).toBe(401);
+  expect(unauthenticatedUpload.status()).toBe(401);
   await expect(page.locator('.review-photos img')).toHaveAttribute('src', new RegExp(savedReview.photo_ids[0]));
   await expect(page.locator('.photo-row img')).toHaveCount(1);
-  expect(token).toBeTruthy();
+  expect(csrfToken).toBeTruthy();
 
   await page.getByRole('link', { name: `View profile for ${first.firstName} ${first.lastName}` }).click();
   await expect(page).toHaveURL(new RegExp(`/profile/${firstLogin.uuid}$`));
@@ -208,4 +211,146 @@ test('Angular completes real account, location, review, friends, and photo HTTP 
   await expect(page.locator('.rating-card .score').nth(2)).toContainText('0');
   await expect(page.locator('.photo-row img')).toHaveCount(0);
 
+});
+
+test('session restore and logout stay consistent across tabs', async ({ page }) => {
+  const user = account('tabs');
+  await register(page, user);
+  await login(page, user);
+
+  const secondTab = await page.context().newPage();
+  await secondTab.goto('/locations');
+  await expect(secondTab.getByRole('link', { name: 'Profile', exact: true })).toBeVisible();
+
+  await page.getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('button', { name: 'Logout', exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(secondTab).toHaveURL(/\/login$/);
+  await expect(secondTab.getByText('Your session expired. Please log in again.')).toBeVisible();
+});
+
+test('a persisted session cookie restores account state in a new browser context', async ({ page, browser }) => {
+  const user = account('restart');
+  await register(page, user);
+  await login(page, user);
+
+  const persistedCookies = await page.context().storageState();
+  const restartedBrowser = await browser.newContext({ storageState: persistedCookies });
+  try {
+    const restoredPage = await restartedBrowser.newPage();
+    await restoredPage.goto('/locations');
+    await expect(restoredPage.getByRole('link', { name: 'Profile', exact: true })).toBeVisible();
+  } finally {
+    await restartedBrowser.close();
+  }
+});
+
+test('account deletion is authenticated, confirmed, and limited to the current user', async ({ page, request, browser }) => {
+  const owner = account('delete_owner');
+  const other = account('delete_other');
+  const accountsUrl = 'http://127.0.0.1:18000/accounts';
+  const credentials = { email: owner.email, password: owner.password };
+
+  await page.goto('/manage-account');
+  await expect(page).toHaveURL(/\/login\?returnUrl=/);
+
+  const unauthenticatedDelete = await request.delete(accountsUrl, { data: credentials });
+  expect(unauthenticatedDelete.status()).toBe(401);
+  expect((await unauthenticatedDelete.json()).detail).toBe('Invalid or expired session');
+
+  await register(page, owner);
+  const otherCreated = await request.post(accountsUrl, {
+    data: {
+      username: other.username,
+      first_name: other.firstName,
+      last_name: other.lastName,
+      email: other.email,
+      password: other.password,
+      year_graduation: null,
+      type: 'student',
+      home_city: other.homeCity,
+    },
+  });
+  expect(otherCreated.status()).toBe(201);
+
+  const otherContext = await browser.newContext({ baseURL: 'http://127.0.0.1:14200' });
+  try {
+    const otherPage = await otherContext.newPage();
+    const otherLogin = await login(otherPage, other);
+    const otherSessionCookie = (await otherContext.cookies(accountsUrl))
+      .find((cookie) => cookie.name.endsWith('beli_session'));
+    expect(otherSessionCookie).toBeDefined();
+
+    const cannotDeleteOwner = await request.delete(accountsUrl, {
+      data: credentials,
+      headers: {
+        Cookie: `${otherSessionCookie?.name}=${otherSessionCookie?.value}`,
+        Origin: 'http://127.0.0.1:14200',
+        'X-CSRF-Token': otherLogin.csrfToken,
+      },
+    });
+    expect(cannotDeleteOwner.status()).toBe(401);
+    expect((await cannotDeleteOwner.json()).detail).toBe('Invalid email or password');
+  } finally {
+    await otherContext.close();
+  }
+
+  const ownerLogin = await login(page, owner);
+  const manageLink = page.getByRole('link', { name: 'Manage Account', exact: true });
+  await expect(manageLink).toBeVisible();
+  expect(await page.locator('nav').evaluate((nav) => {
+    const items = Array.from(nav.children);
+    const logoutIndex = items.findIndex((item) => item.matches('button.logout'));
+    const manageIndex = items.findIndex((item) => item.matches('a[routerLink="/manage-account"]'));
+    return manageIndex === logoutIndex + 1;
+  })).toBe(true);
+  await manageLink.click();
+  await expect(page).toHaveURL(/\/manage-account$/);
+  await expect(page.getByLabel('Email')).toHaveValue(owner.email);
+
+  let deletionRequests = 0;
+  page.on('request', (browserRequest) => {
+    if (browserRequest.method() === 'DELETE' && new URL(browserRequest.url()).pathname === '/accounts') {
+      deletionRequests += 1;
+    }
+  });
+
+  await page.getByLabel('Password').fill(owner.password);
+  await page.getByRole('button', { name: 'Delete account', exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(deletionRequests).toBe(0);
+  expect((await page.context().cookies(accountsUrl))
+    .some((cookie) => cookie.name.endsWith('beli_session'))).toBe(true);
+
+  await page.getByLabel('Password').fill('incorrect-password');
+  const wrongPasswordResponsePromise = page.waitForResponse((response) =>
+    response.url().endsWith('/accounts') && response.request().method() === 'DELETE');
+  await page.getByRole('button', { name: 'Delete account', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete permanently' }).click();
+  const wrongPasswordResponse = await wrongPasswordResponsePromise;
+  expect(wrongPasswordResponse.status()).toBe(401);
+  expect(wrongPasswordResponse.request().headers()['x-csrf-token']).toBe(ownerLogin.csrfToken);
+  expect(wrongPasswordResponse.request().headers()['authorization']).toBeUndefined();
+  await expect(page.getByRole('alert')).toHaveText('Invalid email or password');
+  await expect(page).toHaveURL(/\/manage-account$/);
+
+  await page.getByLabel('Password').fill(owner.password);
+  const deletionResponsePromise = page.waitForResponse((response) =>
+    response.url().endsWith('/accounts') && response.request().method() === 'DELETE');
+  await page.getByRole('button', { name: 'Delete account', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete permanently' }).click();
+  const deletionResponse = await deletionResponsePromise;
+  expect(deletionResponse.status()).toBe(204);
+  expect(deletionResponse.request().headers()['x-csrf-token']).toBe(ownerLogin.csrfToken);
+  expect(deletionResponse.request().headers()['authorization']).toBeUndefined();
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await page.evaluate(() => sessionStorage.getItem('accessToken'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('currentAccount'))).toBeNull();
+
+  const deletedLogin = await request.post(`${accountsUrl}/login`, {
+    data: { username: owner.username, password: owner.password },
+  });
+  expect(deletedLogin.status()).toBe(401);
 });

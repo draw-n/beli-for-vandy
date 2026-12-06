@@ -6,13 +6,11 @@ import { LocationProfile } from './location-profile';
 import type { ReviewResponse } from '../types/review';
 import { MatDialog } from '@angular/material/dialog';
 import { PhotoViewerDialog } from '../components/photo-viewer-dialog/photo-viewer-dialog';
+import { AuthService } from '../auth.service';
+import { authenticate } from '../testing/auth-test-helpers';
 
 describe('Location review ownership menu', () => {
-  afterEach(() => sessionStorage.removeItem('currentAccount'));
-
-  it('shows the three-dot menu only on the signed-in user’s review', async () => {
-    sessionStorage.setItem('currentAccount', JSON.stringify({ uuid: 'me' }));
-
+  it('allows reporting all reviews while editing only the signed-in user’s review', async () => {
     TestBed.configureTestingModule({
       imports: [LocationProfile],
       providers: [
@@ -29,6 +27,7 @@ describe('Location review ownership menu', () => {
         },
       ],
     });
+    authenticate(TestBed.inject(AuthService), { uuid: 'me' });
 
     const fixture = TestBed.createComponent(LocationProfile);
     const http = TestBed.inject(HttpTestingController);
@@ -65,7 +64,7 @@ describe('Location review ownership menu', () => {
       fixture.nativeElement.querySelectorAll(
         '[aria-label="Options for your review"]'
       ).length
-    ).toBe(1);
+    ).toBe(2);
 
     const component = fixture.componentInstance;
     expect(component.filteredReviews.length).toBe(2);
@@ -112,6 +111,8 @@ describe('Location review ownership menu', () => {
     ]);
     const ownReview = component.hall!.reviews.find(review => review.userId === 'me')!;
     const otherReview = component.hall!.reviews.find(review => review.userId === 'someone-else')!;
+    expect(component.isOwnReview(ownReview)).toBe(true);
+    expect(component.isOwnReview(otherReview)).toBe(false);
     component.deleteReview(otherReview);
     http.expectNone(request => request.method === 'DELETE');
 
@@ -153,7 +154,7 @@ describe('Location review ownership menu', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('.photo-row img')).toHaveLength(2);
 
-    sessionStorage.removeItem('currentAccount');
+    TestBed.inject(AuthService).clearSession();
     fixture.changeDetectorRef.markForCheck();
     fixture.detectChanges();
 
@@ -364,7 +365,6 @@ describe('Location review ownership menu', () => {
   });
 
   it('averages reviews from followed users, including mutual and one-way follows', async () => {
-    sessionStorage.setItem('currentAccount', JSON.stringify({ uuid: 'me' }));
     TestBed.configureTestingModule({
       imports: [LocationProfile],
       providers: [
@@ -379,6 +379,7 @@ describe('Location review ownership menu', () => {
         },
       ],
     });
+    authenticate(TestBed.inject(AuthService), { uuid: 'me' });
 
     const fixture = TestBed.createComponent(LocationProfile);
     const http = TestBed.inject(HttpTestingController);
@@ -466,8 +467,7 @@ describe('Location review ownership menu', () => {
     http.verify();
   });
 
-  it('keeps Friends rating unavailable when follows fail or login data is malformed', async () => {
-    sessionStorage.setItem('currentAccount', '{bad json');
+  it('keeps Friends rating unavailable when there is no authenticated account', async () => {
     TestBed.configureTestingModule({
       imports: [LocationProfile],
       providers: [
@@ -498,7 +498,6 @@ describe('Location review ownership menu', () => {
   });
 
   it('keeps the location page usable when the follows request fails', async () => {
-    sessionStorage.setItem('currentAccount', JSON.stringify({ uuid: 'me' }));
     TestBed.configureTestingModule({
       imports: [LocationProfile],
       providers: [
@@ -513,6 +512,7 @@ describe('Location review ownership menu', () => {
         },
       ],
     });
+    authenticate(TestBed.inject(AuthService), { uuid: 'me' });
 
     const fixture = TestBed.createComponent(LocationProfile);
     const http = TestBed.inject(HttpTestingController);

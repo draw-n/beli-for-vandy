@@ -112,6 +112,17 @@ The Docker Images GitHub Actions workflow builds both images for pull requests a
 publishes `frontend` and `backend` images to GHCR on pushes to `main`. Published images
 include the commit SHA and `latest` tags.
 
+The frontend image serves static files; Vercel routes `/api/*` directly to the
+backend using the checked-in service rewrite. Docker Compose mounts a separate
+local Nginx configuration that proxies `/api/` to the backend without stripping
+the path or changing cookies. Other deployments must provide their own same-origin
+`/api/` routing. Production must terminate TLS at the public edge, use an exact
+`CORS_ORIGINS` allowlist, and set `APP_ENVIRONMENT=production` with
+`SESSION_COOKIE_SECURE=true`; the local Compose exception is development-only.
+Session releases must deploy a matching frontend/backend pair. See
+[`docs/security/session-deployment.md`](docs/security/session-deployment.md) for
+cutover and rollback requirements.
+
 ## Continuous integration
 
 The `CI` GitHub Actions workflow runs for every pull request targeting `main` and every
@@ -173,7 +184,7 @@ backend backfills missing role, status, and security-version fields, then promot
 configured account only when no administrator exists. The setting is intentionally not a
 password or a public registration field; remove it after the first administrator is
 created. Subsequent role changes are administrator-only, require password re-entry, and
-invalidate the changed account's existing bearer tokens.
+invalidate the changed account's existing sessions.
 
 ## Main branch protection
 
