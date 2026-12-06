@@ -160,14 +160,15 @@ cutover and rollback requirements.
 ### API documentation
 
 FastAPI generates interactive documentation at `/docs` and the raw schema at
-`/openapi.json`. Regenerate the committed OpenAPI document from the repository root:
+`/openapi.json`. Regenerate the committed machine-readable API reference from the
+repository root:
 
 ```bash
 python scripts/export_openapi.py
 ```
 
-The generated file is written to `docs/api/openapi.json`. CI regenerates it and fails
-if the committed file is out of date.
+The generated OpenAPI document is `docs/api/openapi.json`. CI verifies that it
+matches the current API.
 
 ## Continuous integration
 

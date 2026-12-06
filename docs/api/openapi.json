@@ -48,12 +48,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       },
       "post": {
         "tags": [
@@ -135,12 +130,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/accounts/public": {
@@ -175,7 +165,7 @@
           "Accounts"
         ],
         "summary": "Log in to an account",
-        "description": "Verify credentials and issue a signed bearer token valid for 15 minutes. Five failed attempts from a client are allowed per 15-minute window.",
+        "description": "Verify credentials and set a persistent, HttpOnly session cookie valid for seven days. Five failed attempts from a client are allowed per 15-minute window.",
         "operationId": "login_accounts_login_post",
         "requestBody": {
           "content": {
@@ -193,7 +183,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LoginResponse"
+                  "$ref": "#/components/schemas/UserResponse"
                 }
               }
             }
@@ -202,7 +192,7 @@
             "description": "The supplied account credentials are incorrect."
           },
           "503": {
-            "description": "Token signing is unavailable because the secret is not configured."
+            "description": "Session persistence is unavailable."
           },
           "429": {
             "description": "Too many failed login attempts from this client."
@@ -220,27 +210,47 @@
         }
       }
     },
+    "/accounts/me": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Restore the current account",
+        "description": "Return the authenticated account and a CSRF token bound to the current session. The response is never cached.",
+        "operationId": "get_me_accounts_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticatedUserResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The session is missing, invalid, revoked, or expired."
+          }
+        }
+      }
+    },
     "/accounts/logout": {
       "post": {
         "tags": [
           "Accounts"
         ],
         "summary": "Log out of the current account",
-        "description": "Immediately revoke all access tokens issued to the authenticated account.",
+        "description": "Revoke only the authenticated session and clear its cookie.",
         "operationId": "logout_accounts_logout_post",
         "responses": {
           "204": {
             "description": "Successful Response"
           },
-          "404": {
-            "description": "The authenticated account no longer exists."
+          "503": {
+            "description": "The session could not be revoked."
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/admin/users": {
@@ -250,11 +260,6 @@
         ],
         "summary": "Get Admin Users",
         "operationId": "get_admin_users_admin_users_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "page",
@@ -357,11 +362,6 @@
         ],
         "summary": "Get Admin User",
         "operationId": "get_admin_user_admin_users__user_uuid__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_uuid",
@@ -402,11 +402,6 @@
         ],
         "summary": "Update Admin User Role",
         "operationId": "update_admin_user_role_admin_users__user_uuid__role_patch",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_uuid",
@@ -457,11 +452,6 @@
         ],
         "summary": "Promote an account to moderator",
         "operationId": "promote_moderator_admin_accounts__user_uuid__promote_moderator_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_uuid",
@@ -514,11 +504,6 @@
         ],
         "summary": "Demote an account to regular user",
         "operationId": "demote_moderator_admin_accounts__user_uuid__demote_moderator_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_uuid",
@@ -571,11 +556,6 @@
         ],
         "summary": "Promote an account to administrator",
         "operationId": "promote_admin_admin_accounts__user_uuid__promote_admin_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_uuid",
@@ -628,11 +608,6 @@
         ],
         "summary": "Demote an administrator",
         "operationId": "demote_admin_admin_accounts__user_uuid__demote_admin_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_uuid",
@@ -714,12 +689,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/moderation/queue": {
@@ -729,11 +699,6 @@
         ],
         "summary": "Moderation Queue",
         "operationId": "moderation_queue_moderation_queue_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "page",
@@ -830,11 +795,6 @@
         ],
         "summary": "Get Report",
         "operationId": "get_report_moderation_reports__report_id__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "report_id",
@@ -875,11 +835,6 @@
         ],
         "summary": "Resolve Report",
         "operationId": "resolve_report_moderation_reports__report_id__resolve_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "report_id",
@@ -930,11 +885,6 @@
         ],
         "summary": "Moderation Reviews",
         "operationId": "moderation_reviews_moderation_reviews_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "page",
@@ -1037,11 +987,6 @@
         ],
         "summary": "Hide Review",
         "operationId": "hide_review_moderation_reviews__review_id__hide_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "review_id",
@@ -1092,11 +1037,6 @@
         ],
         "summary": "Restore Review",
         "operationId": "restore_review_moderation_reviews__review_id__restore_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "review_id",
@@ -1147,11 +1087,6 @@
         ],
         "summary": "Mark Reviewed",
         "operationId": "mark_reviewed_moderation_reviews__review_id__mark_reviewed_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "review_id",
@@ -1202,11 +1137,6 @@
         ],
         "summary": "Delete Review",
         "operationId": "delete_review_moderation_reviews__review_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "review_id",
@@ -1252,11 +1182,6 @@
         ],
         "summary": "Remove Review Photo",
         "operationId": "remove_review_photo_moderation_reviews__review_id__photos__photo_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "review_id",
@@ -1316,11 +1241,6 @@
         ],
         "summary": "Hide Photo",
         "operationId": "hide_photo_moderation_photos__photo_id__hide_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "photo_id",
@@ -1371,11 +1291,6 @@
         ],
         "summary": "Restore Photo",
         "operationId": "restore_photo_moderation_photos__photo_id__restore_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "photo_id",
@@ -1426,11 +1341,6 @@
         ],
         "summary": "Remove Photo",
         "operationId": "remove_photo_moderation_photos__photo_id__remove_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "photo_id",
@@ -1481,11 +1391,6 @@
         ],
         "summary": "Get Moderation Photo",
         "operationId": "get_moderation_photo_moderation_photos__photo_id__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "photo_id",
@@ -1526,11 +1431,6 @@
         ],
         "summary": "Suspend Account",
         "operationId": "suspend_account_moderation_accounts__user_id__suspend_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_id",
@@ -1581,11 +1481,6 @@
         ],
         "summary": "Unsuspend Account",
         "operationId": "unsuspend_account_moderation_accounts__user_id__unsuspend_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_id",
@@ -1636,11 +1531,6 @@
         ],
         "summary": "Block Admin User",
         "operationId": "block_admin_user_admin_users__user_id__block_patch",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_id",
@@ -1691,11 +1581,6 @@
         ],
         "summary": "Unblock Admin User",
         "operationId": "unblock_admin_user_admin_users__user_id__unblock_patch",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_id",
@@ -1775,12 +1660,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/moderation/account-blocks/{block_id}": {
@@ -1790,11 +1670,6 @@
         ],
         "summary": "Delete Account Block",
         "operationId": "delete_account_block_moderation_account_blocks__block_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "block_id",
@@ -1840,11 +1715,6 @@
         ],
         "summary": "Delete Content",
         "operationId": "delete_content_moderation_content__content_id__delete_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "content_id",
@@ -1898,11 +1768,6 @@
         ],
         "summary": "Audit Log",
         "operationId": "audit_log_admin_audit_log_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "page",
@@ -1989,11 +1854,6 @@
         ],
         "summary": "Create",
         "operationId": "create_reviews__post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2103,11 +1963,6 @@
         "summary": "Get paginated reviews from friends",
         "description": "Return the authenticated user's mutual friends' visible reviews, newest first.",
         "operationId": "friend_feed_reviews_friend_feed_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "page",
@@ -2192,11 +2047,6 @@
         ],
         "summary": "Update",
         "operationId": "update_reviews__review_id__put",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "review_id",
@@ -2247,11 +2097,6 @@
         ],
         "summary": "Delete",
         "operationId": "delete_reviews__review_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "review_id",
@@ -2346,12 +2191,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/locations/{location_id}": {
@@ -2401,11 +2241,6 @@
         ],
         "summary": "Update",
         "operationId": "update_locations__location_id__put",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "location_id",
@@ -2456,11 +2291,6 @@
         ],
         "summary": "Delete",
         "operationId": "delete_locations__location_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "location_id",
@@ -2555,12 +2385,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/follows/{follow_id}": {
@@ -2610,11 +2435,6 @@
         ],
         "summary": "Update",
         "operationId": "update_follows__follow_id__put",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "follow_id",
@@ -2665,11 +2485,6 @@
         ],
         "summary": "Delete",
         "operationId": "delete_follows__follow_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "follow_id",
@@ -2746,12 +2561,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/photos/{photo_id}": {
@@ -2817,12 +2627,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       },
       "post": {
         "tags": [
@@ -2861,12 +2666,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/favorite-dishes/{dish_id}": {
@@ -2876,11 +2676,6 @@
         ],
         "summary": "Delete",
         "operationId": "delete_favorite_dishes__dish_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "dish_id",
@@ -2927,12 +2722,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/personal-rankings/users/{user_id}": {
@@ -2943,11 +2733,6 @@
         "summary": "Get User Rankings",
         "description": "Return the ranked dining halls for any user. Requires authentication.",
         "operationId": "get_user_rankings_personal_rankings_users__user_id__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_id",
@@ -2995,11 +2780,6 @@
         "summary": "Set My Ranking",
         "description": "Create or update the authenticated user's rating for a dining hall.\n\nIf a rating already exists for this location, only rating and updated_at\nare changed; created_at and uuid are preserved from the original document.",
         "operationId": "set_my_ranking_personal_rankings__location_id__put",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "location_id",
@@ -3087,12 +2867,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       },
       "post": {
         "tags": [
@@ -3174,12 +2949,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/accounts/public": {
@@ -3214,7 +2984,7 @@
           "Accounts"
         ],
         "summary": "Log in to an account",
-        "description": "Verify credentials and issue a signed bearer token valid for 15 minutes. Five failed attempts from a client are allowed per 15-minute window.",
+        "description": "Verify credentials and set a persistent, HttpOnly session cookie valid for seven days. Five failed attempts from a client are allowed per 15-minute window.",
         "operationId": "login_api_accounts_login_post",
         "requestBody": {
           "content": {
@@ -3232,7 +3002,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LoginResponse"
+                  "$ref": "#/components/schemas/UserResponse"
                 }
               }
             }
@@ -3241,7 +3011,7 @@
             "description": "The supplied account credentials are incorrect."
           },
           "503": {
-            "description": "Token signing is unavailable because the secret is not configured."
+            "description": "Session persistence is unavailable."
           },
           "429": {
             "description": "Too many failed login attempts from this client."
@@ -3259,27 +3029,47 @@
         }
       }
     },
+    "/api/accounts/me": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Restore the current account",
+        "description": "Return the authenticated account and a CSRF token bound to the current session. The response is never cached.",
+        "operationId": "get_me_api_accounts_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticatedUserResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The session is missing, invalid, revoked, or expired."
+          }
+        }
+      }
+    },
     "/api/accounts/logout": {
       "post": {
         "tags": [
           "Accounts"
         ],
         "summary": "Log out of the current account",
-        "description": "Immediately revoke all access tokens issued to the authenticated account.",
+        "description": "Revoke only the authenticated session and clear its cookie.",
         "operationId": "logout_api_accounts_logout_post",
         "responses": {
           "204": {
             "description": "Successful Response"
           },
-          "404": {
-            "description": "The authenticated account no longer exists."
+          "503": {
+            "description": "The session could not be revoked."
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/admin/users": {
@@ -3289,11 +3079,6 @@
         ],
         "summary": "Get Admin Users",
         "operationId": "get_admin_users_api_admin_users_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "page",
@@ -3396,11 +3181,6 @@
         ],
         "summary": "Get Admin User",
         "operationId": "get_admin_user_api_admin_users__user_uuid__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_uuid",
@@ -3441,11 +3221,6 @@
         ],
         "summary": "Update Admin User Role",
         "operationId": "update_admin_user_role_api_admin_users__user_uuid__role_patch",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_uuid",
@@ -3496,11 +3271,6 @@
         ],
         "summary": "Promote an account to moderator",
         "operationId": "promote_moderator_api_admin_accounts__user_uuid__promote_moderator_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_uuid",
@@ -3553,11 +3323,6 @@
         ],
         "summary": "Demote an account to regular user",
         "operationId": "demote_moderator_api_admin_accounts__user_uuid__demote_moderator_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_uuid",
@@ -3610,11 +3375,6 @@
         ],
         "summary": "Promote an account to administrator",
         "operationId": "promote_admin_api_admin_accounts__user_uuid__promote_admin_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_uuid",
@@ -3667,11 +3427,6 @@
         ],
         "summary": "Demote an administrator",
         "operationId": "demote_admin_api_admin_accounts__user_uuid__demote_admin_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_uuid",
@@ -3753,12 +3508,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/moderation/queue": {
@@ -3768,11 +3518,6 @@
         ],
         "summary": "Moderation Queue",
         "operationId": "moderation_queue_api_moderation_queue_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "page",
@@ -3869,11 +3614,6 @@
         ],
         "summary": "Get Report",
         "operationId": "get_report_api_moderation_reports__report_id__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "report_id",
@@ -3914,11 +3654,6 @@
         ],
         "summary": "Resolve Report",
         "operationId": "resolve_report_api_moderation_reports__report_id__resolve_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "report_id",
@@ -3969,11 +3704,6 @@
         ],
         "summary": "Moderation Reviews",
         "operationId": "moderation_reviews_api_moderation_reviews_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "page",
@@ -4076,11 +3806,6 @@
         ],
         "summary": "Hide Review",
         "operationId": "hide_review_api_moderation_reviews__review_id__hide_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "review_id",
@@ -4131,11 +3856,6 @@
         ],
         "summary": "Restore Review",
         "operationId": "restore_review_api_moderation_reviews__review_id__restore_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "review_id",
@@ -4186,11 +3906,6 @@
         ],
         "summary": "Mark Reviewed",
         "operationId": "mark_reviewed_api_moderation_reviews__review_id__mark_reviewed_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "review_id",
@@ -4241,11 +3956,6 @@
         ],
         "summary": "Delete Review",
         "operationId": "delete_review_api_moderation_reviews__review_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "review_id",
@@ -4291,11 +4001,6 @@
         ],
         "summary": "Remove Review Photo",
         "operationId": "remove_review_photo_api_moderation_reviews__review_id__photos__photo_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "review_id",
@@ -4355,11 +4060,6 @@
         ],
         "summary": "Hide Photo",
         "operationId": "hide_photo_api_moderation_photos__photo_id__hide_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "photo_id",
@@ -4410,11 +4110,6 @@
         ],
         "summary": "Restore Photo",
         "operationId": "restore_photo_api_moderation_photos__photo_id__restore_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "photo_id",
@@ -4465,11 +4160,6 @@
         ],
         "summary": "Remove Photo",
         "operationId": "remove_photo_api_moderation_photos__photo_id__remove_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "photo_id",
@@ -4520,11 +4210,6 @@
         ],
         "summary": "Get Moderation Photo",
         "operationId": "get_moderation_photo_api_moderation_photos__photo_id__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "photo_id",
@@ -4565,11 +4250,6 @@
         ],
         "summary": "Suspend Account",
         "operationId": "suspend_account_api_moderation_accounts__user_id__suspend_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_id",
@@ -4620,11 +4300,6 @@
         ],
         "summary": "Unsuspend Account",
         "operationId": "unsuspend_account_api_moderation_accounts__user_id__unsuspend_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_id",
@@ -4675,11 +4350,6 @@
         ],
         "summary": "Block Admin User",
         "operationId": "block_admin_user_api_admin_users__user_id__block_patch",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_id",
@@ -4730,11 +4400,6 @@
         ],
         "summary": "Unblock Admin User",
         "operationId": "unblock_admin_user_api_admin_users__user_id__unblock_patch",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_id",
@@ -4814,12 +4479,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/moderation/account-blocks/{block_id}": {
@@ -4829,11 +4489,6 @@
         ],
         "summary": "Delete Account Block",
         "operationId": "delete_account_block_api_moderation_account_blocks__block_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "block_id",
@@ -4879,11 +4534,6 @@
         ],
         "summary": "Delete Content",
         "operationId": "delete_content_api_moderation_content__content_id__delete_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "content_id",
@@ -4937,11 +4587,6 @@
         ],
         "summary": "Audit Log",
         "operationId": "audit_log_api_admin_audit_log_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "page",
@@ -5028,11 +4673,6 @@
         ],
         "summary": "Create",
         "operationId": "create_api_reviews__post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -5142,11 +4782,6 @@
         "summary": "Get paginated reviews from friends",
         "description": "Return the authenticated user's mutual friends' visible reviews, newest first.",
         "operationId": "friend_feed_api_reviews_friend_feed_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "page",
@@ -5231,11 +4866,6 @@
         ],
         "summary": "Update",
         "operationId": "update_api_reviews__review_id__put",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "review_id",
@@ -5286,11 +4916,6 @@
         ],
         "summary": "Delete",
         "operationId": "delete_api_reviews__review_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "review_id",
@@ -5385,12 +5010,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/locations/{location_id}": {
@@ -5440,11 +5060,6 @@
         ],
         "summary": "Update",
         "operationId": "update_api_locations__location_id__put",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "location_id",
@@ -5495,11 +5110,6 @@
         ],
         "summary": "Delete",
         "operationId": "delete_api_locations__location_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "location_id",
@@ -5594,12 +5204,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/follows/{follow_id}": {
@@ -5649,11 +5254,6 @@
         ],
         "summary": "Update",
         "operationId": "update_api_follows__follow_id__put",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "follow_id",
@@ -5704,11 +5304,6 @@
         ],
         "summary": "Delete",
         "operationId": "delete_api_follows__follow_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "follow_id",
@@ -5785,12 +5380,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/photos/{photo_id}": {
@@ -5856,12 +5446,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       },
       "post": {
         "tags": [
@@ -5900,12 +5485,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/favorite-dishes/{dish_id}": {
@@ -5915,11 +5495,6 @@
         ],
         "summary": "Delete",
         "operationId": "delete_api_favorite_dishes__dish_id__delete",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "dish_id",
@@ -5966,12 +5541,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/personal-rankings/users/{user_id}": {
@@ -5982,11 +5552,6 @@
         "summary": "Get User Rankings",
         "description": "Return the ranked dining halls for any user. Requires authentication.",
         "operationId": "get_user_rankings_api_personal_rankings_users__user_id__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "user_id",
@@ -6034,11 +5599,6 @@
         "summary": "Set My Ranking",
         "description": "Create or update the authenticated user's rating for a dining hall.\n\nIf a rating already exists for this location, only rating and updated_at\nare changed; created_at and uuid are preserved from the original document.",
         "operationId": "set_my_ranking_api_personal_rankings__location_id__put",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "location_id",
@@ -6174,6 +5734,83 @@
           "deleted"
         ],
         "title": "AccountStatus"
+      },
+      "AuthenticatedUserResponse": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Username"
+          },
+          "first_name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "First Name"
+          },
+          "last_name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Last Name"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "title": "Email"
+          },
+          "year_graduation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year Graduation"
+          },
+          "type": {
+            "$ref": "#/components/schemas/UserType"
+          },
+          "home_city": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Home City"
+          },
+          "uuid": {
+            "type": "string",
+            "title": "Uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "role": {
+            "$ref": "#/components/schemas/UserRole",
+            "default": "user"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AccountStatus",
+            "default": "active"
+          },
+          "csrf_token": {
+            "type": "string",
+            "title": "Csrf Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "first_name",
+          "last_name",
+          "email",
+          "type",
+          "home_city",
+          "uuid",
+          "created_at",
+          "csrf_token"
+        ],
+        "title": "AuthenticatedUserResponse"
       },
       "Body_delete_account_accounts_delete": {
         "properties": {
@@ -6677,95 +6314,6 @@
         "type": "object",
         "title": "LocationUpdate"
       },
-      "LoginResponse": {
-        "properties": {
-          "username": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Username"
-          },
-          "first_name": {
-            "type": "string",
-            "minLength": 1,
-            "title": "First Name"
-          },
-          "last_name": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Last Name"
-          },
-          "email": {
-            "type": "string",
-            "format": "email",
-            "title": "Email"
-          },
-          "year_graduation": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Year Graduation"
-          },
-          "type": {
-            "$ref": "#/components/schemas/UserType"
-          },
-          "home_city": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Home City"
-          },
-          "uuid": {
-            "type": "string",
-            "title": "Uuid"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "role": {
-            "$ref": "#/components/schemas/UserRole",
-            "default": "user"
-          },
-          "status": {
-            "$ref": "#/components/schemas/AccountStatus",
-            "default": "active"
-          },
-          "access_token": {
-            "type": "string",
-            "title": "Access Token"
-          },
-          "token_type": {
-            "type": "string",
-            "const": "bearer",
-            "title": "Token Type",
-            "default": "bearer"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Expires At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "username",
-          "first_name",
-          "last_name",
-          "email",
-          "type",
-          "home_city",
-          "uuid",
-          "created_at",
-          "access_token",
-          "expires_at"
-        ],
-        "title": "LoginResponse"
-      },
       "ModerationReason": {
         "properties": {
           "reason": {
@@ -6784,6 +6332,10 @@
       "ModerationStatus": {
         "type": "string",
         "enum": [
+          "pending",
+          "approved",
+          "flagged",
+          "rejected",
           "needs_review",
           "reviewed"
         ],
@@ -7634,12 +7186,6 @@
           "type"
         ],
         "title": "ValidationError"
-      }
-    },
-    "securitySchemes": {
-      "HTTPBearer": {
-        "type": "http",
-        "scheme": "bearer"
       }
     }
   }

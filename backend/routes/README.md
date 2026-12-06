@@ -2,9 +2,9 @@
 
 The backend is a FastAPI service. When running locally with the default settings, its base URL is `http://localhost:8000`. Interactive OpenAPI documentation is available at `/docs`, and the raw schema is available at `/openapi.json`.
 
-To export the generated schema to the repository documentation, install the backend
-dependencies and run `python scripts/export_openapi.py` from the repository root. The
-export is written to `docs/api/openapi.json` and verified against the committed file in CI.
+To regenerate the committed OpenAPI reference, install the backend dependencies and
+run `python scripts/export_openapi.py` from the repository root. CI checks that
+`docs/api/openapi.json` is up to date.
 
 Deployment configuration is read from environment variables. `MONGODB_URI` selects the
 database and `CORS_ORIGINS` is a JSON array of allowed frontend origins, for example
