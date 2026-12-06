@@ -20,21 +20,38 @@ PASSWORD = os.environ["STAGING_TEST_PASSWORD"]
 
 TIMEOUT = 30
 
+# Derive the trusted frontend origin from the API base URL.
+# STAGING_API_URL is e.g. https://beli-for-vandy-sigma.vercel.app/api
+_ORIGIN = BASE_URL.removesuffix("/api").rstrip("/")
 
-def _login() -> tuple[str, str]:
-    """Return (bearer token, user uuid) for the staging test account."""
-    r = httpx.post(
+# Headers the CSRF middleware requires on every login request.
+_LOGIN_HEADERS = {"Origin": _ORIGIN, "X-Login-CSRF": "smoke-test"}
+
+
+def _new_session() -> tuple[httpx.Client, str, str]:
+    """Log in and return (client, csrf_token, user_uuid).
+
+    The client's cookie jar holds the session cookie; pass it to every
+    subsequent call so the CSRF middleware can validate the token.
+    """
+    client = httpx.Client(timeout=TIMEOUT, follow_redirects=True)
+    r = client.post(
         f"{BASE_URL}/accounts/login",
         json={"username": USERNAME, "password": PASSWORD},
-        timeout=TIMEOUT,
+        headers=_LOGIN_HEADERS,
     )
     assert r.status_code == 200, f"Login failed ({r.status_code}): {r.text}"
-    body = r.json()
-    token = body.get("access_token")
-    user_uuid = body.get("uuid")
-    assert token, "Login response missing access_token"
+    user_uuid = r.json().get("uuid")
     assert user_uuid, "Login response missing uuid"
-    return token, user_uuid
+
+    me_r = client.get(f"{BASE_URL}/accounts/me")
+    assert me_r.status_code == 200, (
+        f"GET /accounts/me failed ({me_r.status_code}): {me_r.text}"
+    )
+    csrf_token = me_r.json().get("csrf_token")
+    assert csrf_token, "GET /accounts/me response missing csrf_token"
+
+    return client, csrf_token, user_uuid
 
 
 # ---------------------------------------------------------------------------
@@ -64,26 +81,27 @@ def test_api_reachable():
 # ---------------------------------------------------------------------------
 
 def test_login():
-    """POST /accounts/login with the staging test account returns a bearer token."""
-    r = httpx.post(
-        f"{BASE_URL}/accounts/login",
-        json={"username": USERNAME, "password": PASSWORD},
-        timeout=TIMEOUT,
-    )
+    """POST /accounts/login sets a session cookie and returns the account."""
+    with httpx.Client(timeout=TIMEOUT) as client:
+        r = client.post(
+            f"{BASE_URL}/accounts/login",
+            json={"username": USERNAME, "password": PASSWORD},
+            headers=_LOGIN_HEADERS,
+        )
     assert r.status_code == 200, f"Login failed ({r.status_code}): {r.text}"
     body = r.json()
-    assert body.get("access_token"), "Login response missing access_token"
-    assert body.get("token_type") == "bearer", "Unexpected token_type"
     assert body.get("uuid"), "Login response missing uuid"
+    assert body.get("username"), "Login response missing username"
 
 
 def test_login_bad_credentials_rejected():
     """POST /accounts/login with wrong password returns 401."""
-    r = httpx.post(
-        f"{BASE_URL}/accounts/login",
-        json={"username": USERNAME, "password": "definitely-wrong-password"},
-        timeout=TIMEOUT,
-    )
+    with httpx.Client(timeout=TIMEOUT) as client:
+        r = client.post(
+            f"{BASE_URL}/accounts/login",
+            json={"username": USERNAME, "password": "definitely-wrong-password"},
+            headers=_LOGIN_HEADERS,
+        )
     assert r.status_code == 401, (
         f"Expected 401 for bad credentials, got {r.status_code}: {r.text}"
     )
@@ -95,11 +113,12 @@ def test_login_bad_credentials_rejected():
 
 def test_review_journey():
     """Login → list locations → submit a review → verify it is stored → clean up."""
-    token, user_uuid = _login()
-    headers = {"Authorization": f"Bearer {token}"}
+    client, csrf_token, user_uuid = _new_session()
+    # Unsafe methods (POST, DELETE) require Origin + X-CSRF-Token alongside the
+    # session cookie that the client's cookie jar carries automatically.
+    auth_headers = {"Origin": _ORIGIN, "X-CSRF-Token": csrf_token}
 
-    # Fetch the list of dining locations and pick the first one.
-    locs_r = httpx.get(f"{BASE_URL}/locations/", timeout=TIMEOUT)
+    locs_r = client.get(f"{BASE_URL}/locations/")
     assert locs_r.status_code == 200, (
         f"GET /locations/ failed ({locs_r.status_code}): {locs_r.text}"
     )
@@ -107,7 +126,6 @@ def test_review_journey():
     assert locations, "No locations returned — seed data may be missing on staging"
     location_id = locations[0]["uuid"]
 
-    # Create a smoke-test review with a unique tag so we can find it.
     now = datetime.now(timezone.utc).isoformat()
     unique_tag = f"smoke-{uuid.uuid4().hex[:8]}"
     review_payload = {
@@ -120,11 +138,10 @@ def test_review_journey():
         "created_at": now,
         "updated_at": now,
     }
-    create_r = httpx.post(
+    create_r = client.post(
         f"{BASE_URL}/reviews/",
         json=review_payload,
-        headers=headers,
-        timeout=TIMEOUT,
+        headers=auth_headers,
     )
     assert create_r.status_code == 200, (
         f"POST /reviews/ failed ({create_r.status_code}): {create_r.text}"
@@ -132,11 +149,9 @@ def test_review_journey():
     review = create_r.json()
     review_uuid = review["uuid"]
 
-    # Verify the review is retrievable from the API.
-    list_r = httpx.get(
+    list_r = client.get(
         f"{BASE_URL}/reviews/",
         params={"location_id": location_id},
-        timeout=TIMEOUT,
     )
     assert list_r.status_code == 200, (
         f"GET /reviews/ failed ({list_r.status_code}): {list_r.text}"
@@ -146,12 +161,12 @@ def test_review_journey():
         f"Newly created review {review_uuid!r} not found in GET /reviews/ response"
     )
 
-    # Clean up — delete the smoke-test review.
-    del_r = httpx.delete(
+    del_r = client.delete(
         f"{BASE_URL}/reviews/{review_uuid}",
-        headers=headers,
-        timeout=TIMEOUT,
+        headers=auth_headers,
     )
     assert del_r.status_code == 200, (
         f"DELETE /reviews/{review_uuid} failed ({del_r.status_code}): {del_r.text}"
     )
+
+    client.close()
