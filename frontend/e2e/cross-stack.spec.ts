@@ -76,6 +76,9 @@ test('Angular completes real account, location, review, friends, and photo HTTP 
   const first = account('first');
   const second = account('second');
 
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/login$/);
+
   await register(page, first);
 
   // Login failure is a real request to FastAPI and should keep the user on login.
@@ -87,6 +90,9 @@ test('Angular completes real account, location, review, friends, and photo HTTP 
   await expect(page.getByRole('alert')).toContainText('Invalid username or password');
 
   const firstLogin = await login(page, first);
+
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/locations$/);
 
   const secondRegistration = await request.post('http://127.0.0.1:18000/accounts', {
     data: {
