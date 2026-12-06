@@ -1,0 +1,14 @@
+**/__pycache__/
+**/*.py[cod]
+**/.env*
+**/.venv/
+.coverage
+.git/
+.pytest_cache/
+.ruff_cache/
+integration_test_server.py
+requirements-dev.txt
+scripts/
+seed.py
+seeds/
+tests/
