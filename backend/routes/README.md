@@ -6,13 +6,44 @@ Deployment configuration is read from environment variables. `MONGODB_URI` selec
 database and `CORS_ORIGINS` is a JSON array of allowed frontend origins, for example
 `["https://app.example.com"]`. Safe local placeholders are documented in
 `backend/.env.example`; secrets must be supplied by the deployment environment.
+The production frontend and API share one public HTTPS origin. Vercel routes
+`/api/*` to the backend service, while the Docker frontend Nginx proxy forwards
+`/api/` to the backend without stripping the path or changing cookies. The
+deployed backend must allow the exact public frontend origin. See
+[`session-deployment.md`](../../docs/security/session-deployment.md) for
+production settings, cutover, smoke tests, and rollback.
 Responses include `X-Content-Type-Options`, frame-protection, CSP framing, and
 `Referrer-Policy` headers. HTTPS responses also include HSTS; the deployment proxy
-must pass the original HTTPS scheme to the ASGI app for that header to be emitted.
+should set HSTS at the public TLS-terminating edge. The backend emits HSTS only
+when the ASGI request scheme itself is HTTPS and does not rely on forwarded headers
+for cookie security.
 Authentication and authorization failures are written to application logs as
 sanitized JSON security events; request credentials and tokens are excluded.
 
-`AUTH_TOKEN_SECRET` is required to issue or verify access tokens. Set a strong random secret in the ignored `backend/.env` and in the deployment environment. The API does not provide refresh tokens or server-side sessions. State-changing review, follow, photo, and account-deletion routes require a bearer token. The token subject is resolved against the current account record, including role, status, and security version.
+Authenticated routes use a random opaque session credential in an HttpOnly cookie.
+Only a SHA-256 hash of each credential is stored in the `sessions` collection.
+Sessions expire seven days after login, are checked against the account's current
+status and `security_version` on every request, and are independently revocable.
+Production uses a host-only `__Host-beli_session` cookie with `Secure`, `HttpOnly`,
+`SameSite=Lax`, and `Path=/`. Local HTTP development may set
+`APP_ENVIRONMENT=development` and `SESSION_COOKIE_SECURE=false`; this selects the
+non-`__Host-` `beli_session` cookie. Disabling `Secure` is rejected outside
+development. Account deletion makes remaining sessions unusable because the
+account lookup fails. Account and session responses use `Cache-Control: no-store`.
+
+The browser must send an exact allowed `Origin` on login and unsafe
+cookie-authenticated requests. Missing and `null` origins are rejected. Login
+requires `Content-Type: application/json` and an `X-Login-CSRF` header; this
+custom-header requirement and the strict CORS allowlist prevent form-based login
+CSRF. For authenticated unsafe methods (`POST`, `PUT`, `PATCH`, and `DELETE`),
+send `X-CSRF-Token` from the current `/accounts/me` response. The value is bound
+to that session, is not a credential, and must not be logged or persisted in
+browser storage. Obtain it again after login or session replacement. Missing,
+invalid, cross-session, or untrusted-origin requests return `403` before route
+side effects. Safe methods do not require a CSRF header. CORS preflight permits
+only the configured origins, supported HTTP methods, and `Content-Type`,
+`X-CSRF-Token`, or `X-Login-CSRF` request headers. These checks complement rather
+than replace `SameSite=Lax`; they do not prevent same-origin script injection.
 
 User records are stored in the MongoDB `users` collection. Passwords are stored as Argon2 hashes and are never included in responses.
 
@@ -20,7 +51,7 @@ User records are stored in the MongoDB `users` collection. Passwords are stored 
 
 `GET /reviews/` returns reviews and accepts optional `location_id` and `user_id` query parameters. When supplied together, both filters apply.
 
-`GET /reviews/friend-feed?page=1` requires a bearer token and returns up to ten
+`GET /reviews/friend-feed?page=1` requires a valid session cookie and returns up to ten
 visible reviews written by the authenticated user's mutual friends, sorted from
 newest to oldest. The response includes `has_more` for requesting the next page.
 
@@ -28,10 +59,14 @@ Review creation and updates accept an optional `favorite_dishes` array of string
 Omitting it on creation stores an empty array; updates that omit it preserve the
 current list. Review responses include `favorite_dishes`.
 
+Review responses preserve stored moderation statuses, including `needs_review` and
+`reviewed` as well as `pending`, `approved`, `flagged`, and `rejected`. Visibility
+continues to determine whether a review is publicly readable.
+
 ## Favorite dishes
 
 Favorite dishes are a private per-account collection. All endpoints require a
-valid bearer token and scope reads, additions, and removals to the token owner.
+valid session cookie and scope reads, additions, and removals to its account.
 `GET /favorite-dishes/` lists saved dishes, `POST /favorite-dishes/` accepts
 `{"name":"Mac and cheese","location_id":"...","location_name":"Commons"}`, and
 `DELETE /favorite-dishes/{dish_id}` removes one. Dish names are whitespace-normalized
@@ -39,14 +74,14 @@ and case-insensitive for duplicate detection within a dining hall.
 
 ## Review photo references
 
-`POST /reviews/` requires a valid bearer token. The authenticated account UUID
+`POST /reviews/` requires a valid session cookie. The authenticated account UUID
 always becomes the review's `user_id`; any client-supplied value is ignored. Each photo must exist,
 belong to that account, be unique in the request, and not be referenced by another
 review. A review can include at most three photos.
 
 `PUT /reviews/{review_id}` preserves existing photos when `photo_ids` is omitted.
 If the field is supplied—including as `[]` or `null`—the request must include a
-valid bearer token for the review owner. A supplied list replaces the current list;
+a valid session cookie for the review owner. A supplied list replaces the current list;
 `[]` and `null` clear it. New IDs are subject to the same existence, ownership,
 uniqueness, and three-photo checks. Photos already attached to this same review
 may remain in its replacement list.
@@ -68,7 +103,7 @@ exists; remove the setting after bootstrap.
 
 ## Administrator privilege management
 
-The following routes require an administrator bearer token and a JSON body
+The following routes require an administrator session and a JSON body
 containing the current administrator password:
 
 - `POST /admin/accounts/{user_uuid}/promote-moderator`
@@ -77,7 +112,7 @@ containing the current administrator password:
 - `POST /admin/accounts/{user_uuid}/demote-admin`
 
 Role changes increment the target account's `security_version`, invalidating
-its existing bearer tokens. The final administrator cannot be demoted, and an
+its existing sessions. The final administrator cannot be demoted, and an
 invalid confirmation or state transition returns `409 Conflict`.
 
 ## Account representation
@@ -162,8 +197,8 @@ curl -X POST http://localhost:8000/accounts \
 
 `DELETE /accounts`
 
-Permanently deletes the authenticated account after verifying that the bearer
-identity matches the supplied email and that the password is correct. A token
+Permanently deletes the authenticated account after verifying that the session
+identity matches the supplied email and that the password is correct. A session
 for another account cannot be used to delete this account.
 
 Request:
@@ -189,27 +224,48 @@ curl -X DELETE http://localhost:8000/accounts \
 
 ## Log out
 
-`POST /accounts/logout` requires the current bearer token and immediately
-invalidates all access tokens issued to that account, including the token used
-for this request. It returns `204 No Content`; subsequent requests with a
-revoked token return `401 Unauthorized`.
+`POST /accounts/logout` requires the current session cookie and revokes only that
+session. It clears the cookie with matching path and security attributes and
+returns `204 No Content`; other sessions for the account remain valid. If server-side
+revocation fails, the endpoint returns `503 Service Unavailable` and does not claim
+that logout succeeded.
+
+The endpoint also requires the current session's `X-CSRF-Token` and a trusted
+`Origin`; it returns `403 Forbidden` if either check fails and
+`401 Unauthorized` when no valid session is present.
+
+## Restore the current account
+
+`GET /accounts/me` requires a valid session cookie and returns the account
+representation with a session-bound `csrf_token` field. Fetch this endpoint after
+login or application startup to restore display state and obtain the token for
+unsafe requests. Invalid, revoked, or expired sessions return `401 Unauthorized`.
+The response is marked `Cache-Control: no-store`; a successful response is
+`200 OK`.
 
 ## Log in
 
-`POST /accounts/login` verifies the username and password and returns the existing
-public account fields plus a signed bearer token. The token contains the account UUID
-and expires 15 minutes after issuance. The response adds `access_token`, `token_type`
-(`bearer`), and `expires_at`; all existing account fields keep their current names.
+`POST /accounts/login` verifies the username and password, creates an independent
+session record, and sets the session cookie. The response contains only the public
+account fields; the session credential is never returned in the body. The cookie
+and server-side session expire seven days after login and are not extended by
+activity.
+The request must include an allowed `Origin`, JSON content type, and
+`X-Login-CSRF` header. Missing, `null`, and untrusted origins, or non-JSON login
+requests, are rejected before credential verification.
 Five failed login attempts from a client are allowed per 15-minute window; further
 attempts return `429 Too Many Requests` with a `Retry-After` header.
 
-If `AUTH_TOKEN_SECRET` is missing or blank, successful credential verification returns
-`503 Service Unavailable` without issuing a token. Invalid credentials continue to
-return `401 Unauthorized`.
+If session persistence is unavailable, the endpoint returns `503 Service Unavailable`
+without issuing a cookie. Invalid credentials continue to return `401 Unauthorized`.
+Requests with a missing or untrusted origin or missing login CSRF header return
+`403 Forbidden`; non-JSON requests return `415 Unsupported Media Type`.
 
 ```bash
 curl -X POST http://localhost:8000/accounts/login \
+  -H "Origin: http://localhost:4200" \
   -H "Content-Type: application/json" \
+  -H "X-Login-CSRF: login" \
   -d '{"username":"commodore","password":"example-password"}'
 ```
 
@@ -228,8 +284,8 @@ Returns `200 OK` while the API is running:
 ## Photos
 
 `POST /photos/` accepts one JPEG, PNG, or WebP file as multipart form field `file`.
-It requires `Authorization: Bearer <access_token>` and stores the authenticated
-account UUID as GridFS owner metadata. Uploads remain private and pending until a
+It requires the session cookie and stores the authenticated account UUID as GridFS
+owner metadata. Uploads remain private and pending until a
 saved review references their photo ID. Existing image processing applies the 5 MB
 upload limit, decoded-pixel limit, resizing, metadata removal, and optimization.
 The complete multipart request is also capped at 5 MB plus 64 KB of multipart
@@ -269,22 +325,20 @@ such metadata manually rather than expiring claims automatically. Cleanup is not
 scheduled or run on API startup. Never provide deletion confirmation for a shared
 Atlas database without explicit operational approval.
 
-Photo-bearing review creation and photo-reference updates check the bearer
+Photo-bearing review creation and photo-reference updates check the session
 identity, review ownership, and photo ownership. All review mutations require an
-active bearer account, and review authorship is always taken from that account.
+active account session, and review authorship is always taken from that account.
 
 ### Test through Swagger
 
 1. Open `http://localhost:8000/docs` and use `POST /accounts/login` with a valid
-   account to obtain `access_token`.
-2. Click **Authorize**, paste the `access_token` value into the bearer field, and
-   authorize the session (Swagger adds the `Bearer` prefix).
+   account. Swagger stores the returned session cookie for subsequent requests.
 3. Open `POST /photos/`, choose a JPEG, PNG, or WebP file in the `file` field, and
    execute. A successful response is `201` with a `uuid`.
 4. A pending upload intentionally returns `404` from `GET /photos/{photo_id}`.
    To verify public retrieval, create a review through `POST /reviews/` with the
-   the photo ID in `photo_ids`, and the same bearer token. Then use GET to retrieve
-   the photo. The server derives `user_id` from the bearer identity.
+   photo ID in `photo_ids`. Then use GET to retrieve the photo. The server derives
+   `user_id` from the session identity.
 
 ## Moderation and account controls
 

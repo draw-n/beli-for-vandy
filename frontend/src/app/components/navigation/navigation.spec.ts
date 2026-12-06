@@ -1,18 +1,20 @@
 import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter, Router } from '@angular/router';
+import type { AuthenticatedAccountResponse } from '../../types/auth';
 import { AuthService } from '../../auth.service';
 import type { AccountRole } from '../../types/auth';
+import { apiBaseUrl } from '../../api/api-base-url';
 import { Navigation } from './navigation';
 
 describe('Navigation', () => {
   let auth: AuthService;
 
   beforeEach(async () => {
-    sessionStorage.removeItem('accessToken');
-    sessionStorage.removeItem('currentAccount');
     await TestBed.configureTestingModule({
       imports: [Navigation],
-      providers: [provideRouter([])],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     }).compileComponents();
     auth = TestBed.inject(AuthService);
   });
@@ -22,12 +24,13 @@ describe('Navigation', () => {
   });
 
   function signIn(role: AccountRole): void {
-    auth.setSession({
+    const account: AuthenticatedAccountResponse = {
       uuid: 'user-1', username: 'sara', first_name: 'Sara', last_name: 'Test',
       email: 'sara@example.com', year_graduation: 2027, type: 'student',
       home_city: 'Nashville', created_at: '2026-01-01', role, status: 'active',
-      access_token: 'signed-token', token_type: 'bearer', expires_at: '2026-01-02',
-    });
+      csrf_token: 'test-csrf-token',
+    };
+    auth.setSession(account);
   }
 
   it.each(['user', 'moderator', 'admin'] as const)(
@@ -51,17 +54,16 @@ describe('Navigation', () => {
 
   it('clears the session and navigates to login on logout', () => {
     signIn('admin');
-    document.cookie = 'mockAuth=user-1; path=/';
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(Navigation);
     fixture.detectChanges();
 
     fixture.nativeElement.querySelector('button.logout').click();
+    const request = TestBed.inject(HttpTestingController).expectOne(`${apiBaseUrl}/accounts/logout`);
+    expect(request.request.method).toBe('POST');
+    request.flush(null);
     fixture.detectChanges();
 
-    expect(sessionStorage.getItem('accessToken')).toBeNull();
-    expect(sessionStorage.getItem('currentAccount')).toBeNull();
-    expect(document.cookie).not.toContain('mockAuth=');
     expect(auth.account()).toBeNull();
     expect(navigate).toHaveBeenCalledWith(['/login']);
     expect(fixture.nativeElement.querySelector('nav')).toBeNull();

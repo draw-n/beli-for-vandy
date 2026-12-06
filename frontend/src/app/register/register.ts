@@ -50,7 +50,7 @@ export class Register {
         this.createRequest = this.emptyCreateRequest();
         this.creating = false;
         this.changeDetector.markForCheck();
-        void this.router.navigate(['/login']);
+        void this.router.navigate(['/login'], { queryParams: { reason: 'account-created' } });
       },
 
       error: (error: HttpErrorResponse) => {

@@ -7,6 +7,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { FavoriteDishesStore } from './favorite-dishes.store';
+import { AuthService } from '../auth.service';
 
 @Component({
   selector: 'app-favorite-dishes',
@@ -18,11 +19,12 @@ import { FavoriteDishesStore } from './favorite-dishes.store';
 export class FavoriteDishesPage implements OnInit {
   readonly favorites = inject(FavoriteDishesStore);
   private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
   private readonly changeDetector = inject(ChangeDetectorRef);
   errorMessage = '';
 
   ngOnInit(): void {
-    if (!sessionStorage.getItem('currentAccount') || !sessionStorage.getItem('accessToken')) {
+    if (!this.auth.isAuthenticated) {
       void this.router.navigate(['/login']);
       return;
     }

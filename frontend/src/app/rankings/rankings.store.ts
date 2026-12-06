@@ -2,11 +2,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
 import { finalize, Observable, shareReplay, tap, throwError } from 'rxjs';
 import { PersonalRankingApi } from '../api/personal-ranking.api';
+import { AuthService } from '../auth.service';
 import type { RankedEntry, UnratedEntry } from '../types/personal-ranking';
 
 @Injectable({ providedIn: 'root' })
 export class RankingsStore {
   private readonly api = inject(PersonalRankingApi);
+  private readonly auth = inject(AuthService);
   readonly rated = signal<RankedEntry[]>([]);
   readonly unrated = signal<UnratedEntry[]>([]);
   readonly loading = signal(false);
@@ -15,7 +17,7 @@ export class RankingsStore {
   private loadRequest?: Observable<{ rated: RankedEntry[]; unrated: UnratedEntry[] }>;
 
   load(): Observable<{ rated: RankedEntry[]; unrated: UnratedEntry[] }> {
-    if (!sessionStorage.getItem('accessToken')) return throwError(() => new Error('Sign in to view your rankings.'));
+    if (!this.auth.isAuthenticated) return throwError(() => new Error('Sign in to view your rankings.'));
     if (this.loadRequest) return this.loadRequest;
     this.rated.set([]);
     this.unrated.set([]);

@@ -29,6 +29,8 @@
   color: #866d4b;
 }
 
+.register-header p,
+.delete-section p,
 .login-prompt {
   color: #666;
 }
@@ -76,7 +78,22 @@ button {
   text-align: center;
 }
 
-@media (max-width: 575.98px) {
+.delete-section {
+  margin-top: 32px;
+  padding-top: 28px;
+  border-top: 1px solid #e5e1d8;
+}
+
+.delete-section h2 {
+  margin-bottom: 8px;
+}
+
+.delete-section p {
+  margin: 0 0 20px;
+  font-size: 14px;
+}
+
+@media (max-width: 600px) {
   .register-card {
     padding: 28px 20px;
   }

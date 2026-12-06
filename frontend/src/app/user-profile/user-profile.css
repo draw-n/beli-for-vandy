@@ -201,7 +201,21 @@ dd {
 	margin: 0;
 }
 
-@media (max-width: 575.98px) {
+.delete-section {
+	margin-top: 32px;
+}
+
+.delete-section form {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+}
+
+.delete-section mat-form-field {
+	width: min(100%, 360px);
+}
+
+@media (max-width: 600px) {
 	.header-top {
 		align-items: flex-start;
 		gap: 12px;

@@ -5,6 +5,8 @@ import { of } from 'rxjs';
 import { PersonalRankingApi } from '../api/personal-ranking.api';
 import type { RankingsResponse } from '../types/personal-ranking';
 import { RankingsStore } from './rankings.store';
+import { AuthService } from '../auth.service';
+import { authenticate } from '../testing/auth-test-helpers';
 
 const RATED = [{ rank: 1, location_id: 'loc-1', location_name: 'Commons', rating: 9, uuid: 'r-1' }];
 const UNRATED = [{ location_id: 'loc-2', location_name: 'Rand' }];
@@ -21,10 +23,8 @@ describe('RankingsStore', () => {
       providers: [RankingsStore, { provide: PersonalRankingApi, useValue: mockApi }],
     });
     store = TestBed.inject(RankingsStore);
-    sessionStorage.setItem('accessToken', 'test-token');
+    authenticate(TestBed.inject(AuthService));
   });
-
-  afterEach(() => sessionStorage.clear());
 
   it('populates rated and unrated on a successful load', async () => {
     mockApi.getMyRankings.mockReturnValue(of(LOADED_RESPONSE));
@@ -49,7 +49,7 @@ describe('RankingsStore', () => {
   });
 
   it('errors immediately when no access token is present', async () => {
-    sessionStorage.removeItem('accessToken');
+    TestBed.inject(AuthService).clearSession();
     await expect(firstValueFrom(store.load())).rejects.toThrow('Sign in');
   });
 

@@ -5,8 +5,10 @@ import { MatDialog } from '@angular/material/dialog';
 import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
 
+import { apiBaseUrl } from '../api/api-base-url';
 import { authInterceptor } from '../auth.interceptor';
 import { AuthService } from '../auth.service';
+import { authenticate } from '../testing/auth-test-helpers';
 import { ManageAccount } from './manage-account';
 
 describe('ManageAccount', () => {
@@ -17,8 +19,6 @@ describe('ManageAccount', () => {
   let router: Router;
 
   beforeEach(async () => {
-    sessionStorage.removeItem('accessToken');
-    sessionStorage.removeItem('currentAccount');
     await TestBed.configureTestingModule({
       imports: [ManageAccount],
       providers: [
@@ -30,12 +30,7 @@ describe('ManageAccount', () => {
 
     http = TestBed.inject(HttpTestingController);
     auth = TestBed.inject(AuthService);
-    auth.setSession({
-      uuid: 'user-1', username: 'sara', first_name: 'Sara', last_name: 'Test',
-      email: 'sara@example.com', year_graduation: 2027, type: 'student',
-      home_city: 'Nashville', created_at: '2026-01-01', role: 'user', status: 'active',
-      access_token: 'signed-token', token_type: 'bearer', expires_at: '2026-01-02',
-    });
+    authenticate(auth, { email: 'sara@example.com', uuid: 'user-1' });
     dialog = TestBed.inject(MatDialog);
     vi.mocked(dialog.open).mockReturnValue({ afterClosed: () => of(false) } as ReturnType<MatDialog['open']>);
     router = TestBed.inject(Router);
@@ -58,28 +53,28 @@ describe('ManageAccount', () => {
       ariaLabelledBy: 'account-deletion-title',
       ariaDescribedBy: 'account-deletion-message',
     }));
-    http.expectNone('http://localhost:8000/accounts');
-    expect(auth.token).toBe('signed-token');
-    expect(auth.account()?.uuid).toBe('user-1');
+    http.expectNone(`${apiBaseUrl}/accounts`);
+    expect(auth.isAuthenticated).toBe(true);
     expect(router.navigate).not.toHaveBeenCalled();
   });
 
-  it('sends the current bearer token and clears the session only after deletion succeeds', () => {
+  it('sends the cookie session and CSRF token, then clears the session after deletion succeeds', () => {
     vi.mocked(dialog.open).mockReturnValue({ afterClosed: () => of(true) } as ReturnType<MatDialog['open']>);
     component.deleteRequest.password = 'secret';
 
     component.deleteAccount();
 
-    const request = http.expectOne('http://localhost:8000/accounts');
+    const request = http.expectOne(`${apiBaseUrl}/accounts`);
     expect(request.request.method).toBe('DELETE');
     expect(request.request.body).toEqual({ email: 'sara@example.com', password: 'secret' });
-    expect(request.request.headers.get('Authorization')).toBe('Bearer signed-token');
-    expect(auth.token).toBe('signed-token');
+    expect(request.request.withCredentials).toBe(true);
+    expect(request.request.headers.get('X-CSRF-Token')).toBe('test-csrf-token');
+    expect(request.request.headers.has('Authorization')).toBe(false);
+    expect(auth.isAuthenticated).toBe(true);
 
-    request.flush(null);
+    request.flush(null, { status: 204, statusText: 'No Content' });
 
-    expect(auth.token).toBeNull();
-    expect(auth.account()).toBeNull();
+    expect(auth.isAuthenticated).toBe(false);
     expect(router.navigate).toHaveBeenCalledWith(['/login']);
   });
 
@@ -88,14 +83,14 @@ describe('ManageAccount', () => {
     component.deleteRequest.password = 'wrong';
 
     component.deleteAccount();
-    http.expectOne('http://localhost:8000/accounts').flush(
+    http.expectOne(`${apiBaseUrl}/accounts`).flush(
       { detail: 'Invalid email or password' },
       { status: 401, statusText: 'Unauthorized' },
     );
 
     expect(component.deleteMessage).toBe('Invalid email or password');
-    expect(auth.token).toBe('signed-token');
-    expect(auth.account()?.uuid).toBe('user-1');
+    expect(auth.isAuthenticated).toBe(true);
+    expect(auth.sessionExpired()).toBe(false);
     expect(router.navigate).not.toHaveBeenCalled();
   });
 });
