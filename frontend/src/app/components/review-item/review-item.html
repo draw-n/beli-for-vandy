@@ -44,6 +44,19 @@
       }
 
       <div class="review-rating">
+        @if (canFollow) {
+          <button
+            mat-button
+            type="button"
+            class="review-follow-button"
+            [disabled]="isFollowing || followPending"
+            [attr.aria-label]="(isFollowing ? 'Following ' : 'Follow ') + (authorName || review.userId)"
+            (click)="followRequested.emit(review.userId)"
+          >
+            {{ followPending ? 'Following…' : isFollowing ? 'Following' : 'Follow' }}
+          </button>
+        }
+
         <mat-icon>star</mat-icon>
 
         <strong>
@@ -83,6 +96,10 @@
         </mat-menu>
       </div>
     </div>
+  }
+
+  @if (followError) {
+    <small class="follow-error" role="alert">{{ followError }}</small>
   }
 
   <p>

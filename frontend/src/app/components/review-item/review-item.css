@@ -64,6 +64,14 @@
   font-size: 20px;
 }
 
+.review-follow-button {
+  white-space: nowrap;
+}
+
+.follow-error {
+  color: #b3261e;
+}
+
 .review p {
   margin: 16px 0 20px;
   line-height: 1.5;
