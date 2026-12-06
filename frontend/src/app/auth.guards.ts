@@ -12,8 +12,8 @@ const redirectToLogin = () => {
   });
 };
 
-// The session lives in sessionStorage, which only exists in the browser,
-// so the server render defers auth decisions to the client.
+// The cookie-backed session can only be restored in the browser, so the
+// server render defers auth decisions to the client.
 const onServer = () => !isPlatformBrowser(inject(PLATFORM_ID));
 
 export const authGuard: CanActivateFn = (_route, state) => {

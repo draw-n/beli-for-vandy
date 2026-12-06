@@ -12,6 +12,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { AccountApi } from '../api/account.api';
 import { FollowApi } from '../api/follow.api';
+import { AuthService } from '../auth.service';
 
 import { Account, PublicAccount } from '../types/auth';
 import { FollowResponse } from '../types/follow';
@@ -54,6 +55,7 @@ export class FriendsComponent implements OnInit {
   private readonly followApi = inject(FollowApi);
 
   private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
 
   private readonly cdr = inject(ChangeDetectorRef);
 
@@ -88,31 +90,13 @@ export class FriendsComponent implements OnInit {
   }
 
   private loadCurrentAccount(): boolean {
-    const storedAccount = sessionStorage.getItem('currentAccount');
-
-    if (!storedAccount) {
+    const account = this.auth.account();
+    if (!account) {
       void this.router.navigate(['/login']);
-
       return false;
     }
-
-    try {
-      const parsed = JSON.parse(storedAccount) as Account;
-
-      if (!parsed || !parsed.uuid) {
-        throw new Error('Invalid stored account');
-      }
-
-      this.currentAccount = parsed;
-
-      return true;
-    } catch {
-      sessionStorage.removeItem('currentAccount');
-
-      void this.router.navigate(['/login']);
-
-      return false;
-    }
+    this.currentAccount = account;
+    return true;
   }
 
   loadData(): void {
@@ -269,11 +253,18 @@ export class FriendsComponent implements OnInit {
     let users = this.socialUsers ?? [];
 
     /*
-     * Friends tab only shows
-     * mutual follows.
+     * Discover only shows people
+     * we don't already follow.
      */
     if (this.activeView === 'friends') {
-      users = users.filter((socialUser) => socialUser.status === 'mutual');
+      users = users.filter(
+        (socialUser) => socialUser.status === 'mutual' || socialUser.status === 'following',
+      );
+    } else {
+      users = users.filter(
+        (socialUser) =>
+          socialUser.status === 'not-following' || socialUser.status === 'follows-you',
+      );
     }
 
     const search = (this.searchTerm ?? '').trim().toLowerCase();

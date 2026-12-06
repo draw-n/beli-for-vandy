@@ -5,11 +5,14 @@ Required environment variables:
                            Example: https://beli-for-vandy-sigma.vercel.app/api
   STAGING_TEST_USERNAME    Username of the dedicated staging smoke-test account.
   STAGING_TEST_PASSWORD    Password of the dedicated staging smoke-test account.
+  STAGING_FRONTEND_ORIGIN  Optional trusted frontend origin, including scheme
+                           and port. Defaults to the staging API's origin.
 """
 
 import os
 import uuid
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -17,33 +20,56 @@ import pytest
 BASE_URL = os.environ["STAGING_API_URL"].rstrip("/")
 USERNAME = os.environ["STAGING_TEST_USERNAME"]
 PASSWORD = os.environ["STAGING_TEST_PASSWORD"]
+api_url = urlsplit(BASE_URL)
+FRONTEND_ORIGIN = os.environ.get("STAGING_FRONTEND_ORIGIN") or (
+    f"{api_url.scheme}://{api_url.netloc}"
+)
 
 TIMEOUT = 30
 
 
-def _login() -> tuple[str, str]:
-    """Return (bearer token, user uuid) for the staging test account."""
-    r = httpx.post(
+@pytest.fixture
+def client():
+    with httpx.Client(
+        headers={"Origin": FRONTEND_ORIGIN},
+        timeout=TIMEOUT,
+    ) as session:
+        yield session
+        if "X-CSRF-Token" in session.headers:
+            response = session.post(f"{BASE_URL}/accounts/logout")
+            assert response.status_code == 204, (
+                f"Logout failed ({response.status_code}): {response.text}"
+            )
+
+
+def _login(client: httpx.Client) -> str:
+    """Log in, restore the session, and return the user UUID."""
+    r = client.post(
         f"{BASE_URL}/accounts/login",
         json={"username": USERNAME, "password": PASSWORD},
-        timeout=TIMEOUT,
+        headers={"X-Login-CSRF": "1"},
     )
     assert r.status_code == 200, f"Login failed ({r.status_code}): {r.text}"
-    body = r.json()
-    token = body.get("access_token")
-    user_uuid = body.get("uuid")
-    assert token, "Login response missing access_token"
+    user_uuid = r.json().get("uuid")
     assert user_uuid, "Login response missing uuid"
-    return token, user_uuid
+
+    me = client.get(f"{BASE_URL}/accounts/me")
+    assert me.status_code == 200, f"Session restore failed ({me.status_code}): {me.text}"
+    body = me.json()
+    assert body.get("uuid") == user_uuid, "Session account does not match login"
+    csrf_token = body.get("csrf_token")
+    assert csrf_token, "Session response missing csrf_token"
+    client.headers["X-CSRF-Token"] = csrf_token
+    return user_uuid
 
 
 # ---------------------------------------------------------------------------
 # Test 1 — health endpoint
 # ---------------------------------------------------------------------------
 
-def test_health_endpoint():
+def test_health_endpoint(client):
     """GET /health returns 200 with version, commit_sha, and a reachable database."""
-    r = httpx.get(f"{BASE_URL}/health", timeout=TIMEOUT)
+    r = client.get(f"{BASE_URL}/health")
     assert r.status_code == 200, f"Health check failed ({r.status_code}): {r.text}"
     body = r.json()
     assert "version" in body, "Health response missing 'version'"
@@ -53,9 +79,9 @@ def test_health_endpoint():
     assert body["status"] == "ok", f"Health status is not 'ok': {body}"
 
 
-def test_api_reachable():
+def test_api_reachable(client):
     """GET /locations/ returns 200 — confirms the API and database are up."""
-    r = httpx.get(f"{BASE_URL}/locations/", timeout=TIMEOUT)
+    r = client.get(f"{BASE_URL}/locations/")
     assert r.status_code == 200, f"API unreachable ({r.status_code}): {r.text}"
 
 
@@ -63,26 +89,17 @@ def test_api_reachable():
 # Test 2 — login (application entry point)
 # ---------------------------------------------------------------------------
 
-def test_login():
-    """POST /accounts/login with the staging test account returns a bearer token."""
-    r = httpx.post(
-        f"{BASE_URL}/accounts/login",
-        json={"username": USERNAME, "password": PASSWORD},
-        timeout=TIMEOUT,
-    )
-    assert r.status_code == 200, f"Login failed ({r.status_code}): {r.text}"
-    body = r.json()
-    assert body.get("access_token"), "Login response missing access_token"
-    assert body.get("token_type") == "bearer", "Unexpected token_type"
-    assert body.get("uuid"), "Login response missing uuid"
+def test_login(client):
+    """Login establishes a session that can restore the staging account."""
+    _login(client)
 
 
-def test_login_bad_credentials_rejected():
+def test_login_bad_credentials_rejected(client):
     """POST /accounts/login with wrong password returns 401."""
-    r = httpx.post(
+    r = client.post(
         f"{BASE_URL}/accounts/login",
         json={"username": USERNAME, "password": "definitely-wrong-password"},
-        timeout=TIMEOUT,
+        headers={"X-Login-CSRF": "1"},
     )
     assert r.status_code == 401, (
         f"Expected 401 for bad credentials, got {r.status_code}: {r.text}"
@@ -93,13 +110,12 @@ def test_login_bad_credentials_rejected():
 # Test 3 — core user journey: list locations → post review → verify stored
 # ---------------------------------------------------------------------------
 
-def test_review_journey():
+def test_review_journey(client):
     """Login → list locations → submit a review → verify it is stored → clean up."""
-    token, user_uuid = _login()
-    headers = {"Authorization": f"Bearer {token}"}
+    user_uuid = _login(client)
 
     # Fetch the list of dining locations and pick the first one.
-    locs_r = httpx.get(f"{BASE_URL}/locations/", timeout=TIMEOUT)
+    locs_r = client.get(f"{BASE_URL}/locations/")
     assert locs_r.status_code == 200, (
         f"GET /locations/ failed ({locs_r.status_code}): {locs_r.text}"
     )
@@ -120,11 +136,9 @@ def test_review_journey():
         "created_at": now,
         "updated_at": now,
     }
-    create_r = httpx.post(
+    create_r = client.post(
         f"{BASE_URL}/reviews/",
         json=review_payload,
-        headers=headers,
-        timeout=TIMEOUT,
     )
     assert create_r.status_code == 200, (
         f"POST /reviews/ failed ({create_r.status_code}): {create_r.text}"
@@ -133,25 +147,20 @@ def test_review_journey():
     review_uuid = review["uuid"]
 
     # Verify the review is retrievable from the API.
-    list_r = httpx.get(
-        f"{BASE_URL}/reviews/",
-        params={"location_id": location_id},
-        timeout=TIMEOUT,
-    )
-    assert list_r.status_code == 200, (
-        f"GET /reviews/ failed ({list_r.status_code}): {list_r.text}"
-    )
-    uuids = [rv["uuid"] for rv in list_r.json()]
-    assert review_uuid in uuids, (
-        f"Newly created review {review_uuid!r} not found in GET /reviews/ response"
-    )
-
-    # Clean up — delete the smoke-test review.
-    del_r = httpx.delete(
-        f"{BASE_URL}/reviews/{review_uuid}",
-        headers=headers,
-        timeout=TIMEOUT,
-    )
-    assert del_r.status_code == 200, (
-        f"DELETE /reviews/{review_uuid} failed ({del_r.status_code}): {del_r.text}"
-    )
+    try:
+        list_r = client.get(
+            f"{BASE_URL}/reviews/",
+            params={"location_id": location_id},
+        )
+        assert list_r.status_code == 200, (
+            f"GET /reviews/ failed ({list_r.status_code}): {list_r.text}"
+        )
+        uuids = [rv["uuid"] for rv in list_r.json()]
+        assert review_uuid in uuids, (
+            f"Newly created review {review_uuid!r} not found in GET /reviews/ response"
+        )
+    finally:
+        del_r = client.delete(f"{BASE_URL}/reviews/{review_uuid}")
+        assert del_r.status_code == 200, (
+            f"DELETE /reviews/{review_uuid} failed ({del_r.status_code}): {del_r.text}"
+        )

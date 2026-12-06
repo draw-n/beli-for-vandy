@@ -46,9 +46,26 @@ jobs:
           context: ./frontend
           file: ./frontend/Dockerfile
           push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          load: true
           tags: ${{ env.IMAGE_PREFIX }}/frontend:${{ github.sha }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Validate frontend without backend DNS
+        run: |
+          image="${IMAGE_PREFIX}/frontend:${GITHUB_SHA}"
+          docker run --rm --network none --entrypoint nginx "$image" -t
+          container=$(docker run -d --rm --network none "$image")
+          trap 'docker stop "$container" >/dev/null' EXIT
+          for attempt in $(seq 1 10); do
+            if docker exec "$container" sh -c 'wget -qO- http://127.0.0.1/ | grep -q "<app-root"'; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs "$container"
+          echo "Frontend did not serve the Angular application."
+          exit 1
 
       # 6. Build backend
       - name: Build backend image

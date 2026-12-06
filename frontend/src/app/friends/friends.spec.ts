@@ -7,6 +7,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 
 import { FriendsComponent } from './friends';
+import { AuthService } from '../auth.service';
+import { authenticate } from '../testing/auth-test-helpers';
 
 describe('FriendsComponent', () => {
   let component: FriendsComponent;
@@ -50,13 +52,12 @@ describe('FriendsComponent', () => {
   };
 
   beforeEach(async () => {
-    sessionStorage.setItem('currentAccount', JSON.stringify(currentAccount));
-
     await TestBed.configureTestingModule({
       imports: [FriendsComponent],
 
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     }).compileComponents();
+    authenticate(TestBed.inject(AuthService), currentAccount);
 
     httpMock = TestBed.inject(HttpTestingController);
 
@@ -71,7 +72,6 @@ describe('FriendsComponent', () => {
   afterEach(() => {
     httpMock.verify();
 
-    sessionStorage.clear();
   });
 
   // ---------------------------------------------------------------
@@ -227,6 +227,60 @@ describe('FriendsComponent', () => {
     expect(component.friendCount).toBe(1);
   });
 
+  it('should hide users already followed, including mutual friends, from Discover', () => {
+    flushAccounts();
+
+    httpMock.expectOne('http://localhost:8000/follows/').flush([
+      {
+        uuid: 'follow-ava',
+        from_user_id: currentAccount.uuid,
+        to_user_id: ava.uuid,
+        is_mutual: false,
+        created_at: '2026-09-20T12:00:00Z',
+      },
+      {
+        uuid: 'follow-james-outgoing',
+        from_user_id: currentAccount.uuid,
+        to_user_id: james.uuid,
+        is_mutual: true,
+        created_at: '2026-09-20T12:00:00Z',
+      },
+      {
+        uuid: 'follow-james-incoming',
+        from_user_id: james.uuid,
+        to_user_id: currentAccount.uuid,
+        is_mutual: true,
+        created_at: '2026-09-20T12:00:00Z',
+      },
+    ]);
+
+    expect(component.filteredUsers).toEqual([]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.empty-state h2')?.textContent.trim())
+      .toBe("You're all caught up");
+    component.setView('friends');
+    expect(component.filteredUsers.map((user) => user.account.uuid)).toEqual([ava.uuid, james.uuid]);
+    expect(component.friendCount).toBe(1);
+  });
+
+  it('should keep users who follow the current user discoverable until followed back', () => {
+    flushAccounts();
+
+    httpMock.expectOne('http://localhost:8000/follows/').flush([
+      {
+        uuid: 'follow-incoming',
+        from_user_id: ava.uuid,
+        to_user_id: currentAccount.uuid,
+        is_mutual: false,
+        created_at: '2026-09-20T12:00:00Z',
+      },
+    ]);
+
+    expect(component.filteredUsers.map((user) => user.account.uuid)).toEqual([ava.uuid, james.uuid]);
+    expect(component.socialUsers.find((user) => user.account.uuid === ava.uuid)?.status)
+      .toBe('follows-you');
+  });
+
   // ---------------------------------------------------------------
   // Search
   // ---------------------------------------------------------------
@@ -257,6 +311,26 @@ describe('FriendsComponent', () => {
     component.searchTerm = 'does-not-exist';
 
     expect(component.filteredUsers.length).toBe(0);
+  });
+
+  it('should apply Discover filtering before searching', () => {
+    flushAccounts();
+
+    httpMock.expectOne('http://localhost:8000/follows/').flush([
+      {
+        uuid: 'follow-ava',
+        from_user_id: currentAccount.uuid,
+        to_user_id: ava.uuid,
+        is_mutual: false,
+        created_at: '2026-09-20T12:00:00Z',
+      },
+    ]);
+
+    component.searchTerm = 'ava';
+    expect(component.filteredUsers).toEqual([]);
+
+    component.searchTerm = 'james';
+    expect(component.filteredUsers.map((user) => user.account.uuid)).toEqual([james.uuid]);
   });
 
   it('should show everyone again when the search is cleared', () => {
@@ -307,6 +381,7 @@ describe('FriendsComponent', () => {
     );
 
     expect(updatedAva?.status).toBe('following');
+    expect(component.filteredUsers.some((user) => user.account.uuid === ava.uuid)).toBe(false);
   });
 
   it('should ignore a second click while a follow is pending', () => {
@@ -358,6 +433,7 @@ describe('FriendsComponent', () => {
     );
 
     expect(updatedAva?.status).toBe('not-following');
+    expect(component.filteredUsers.some((user) => user.account.uuid === ava.uuid)).toBe(true);
   });
 
   it('should follow back and mark the person as mutual', () => {
@@ -403,6 +479,7 @@ describe('FriendsComponent', () => {
     const updated = component.socialUsers.find((u) => u.account.uuid === ava.uuid);
     expect(updated?.status).toBe('mutual');
     expect(component.friendCount).toBe(1);
+    expect(component.filteredUsers.some((user) => user.account.uuid === ava.uuid)).toBe(false);
   });
 
   // ---------------------------------------------------------------
@@ -445,6 +522,7 @@ describe('FriendsComponent', () => {
     );
 
     expect(updatedAva?.status).toBe('not-following');
+    expect(component.filteredUsers.some((user) => user.account.uuid === ava.uuid)).toBe(true);
   });
 
   it('should unfollow a mutual friend and leave them as follows-you', () => {
@@ -490,6 +568,7 @@ describe('FriendsComponent', () => {
     const updated = component.socialUsers.find((u) => u.account.uuid === ava.uuid);
     expect(updated?.status).toBe('follows-you');
     expect(component.friendCount).toBe(0);
+    expect(component.filteredUsers.some((user) => user.account.uuid === ava.uuid)).toBe(true);
   });
 
   it('should show an error and keep the follow if unfollow fails', () => {

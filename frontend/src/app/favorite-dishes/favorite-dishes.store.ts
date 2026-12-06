@@ -3,11 +3,13 @@ import { inject, Injectable, signal } from '@angular/core';
 import { EMPTY, finalize, map, Observable, of, shareReplay, tap, throwError } from 'rxjs';
 
 import { FavoriteDishApi } from '../api/favorite-dish.api';
+import { AuthService } from '../auth.service';
 import type { FavoriteDishResponse } from '../types/favorite-dish';
 
 @Injectable({ providedIn: 'root' })
 export class FavoriteDishesStore {
   private readonly api = inject(FavoriteDishApi);
+  private readonly auth = inject(AuthService);
   readonly dishes = signal<FavoriteDishResponse[]>([]);
   readonly loaded = signal(false);
   readonly loading = signal(false);
@@ -16,8 +18,8 @@ export class FavoriteDishesStore {
   private loadedAccountId: string | null = null;
 
   ensureLoaded(): Observable<FavoriteDishResponse[]> {
-    const accountId = this.currentAccountId();
-    if (!accountId || !sessionStorage.getItem('accessToken')) {
+    const accountId = this.auth.account()?.uuid;
+    if (!this.auth.isAuthenticated || !accountId) {
       return throwError(() => new Error('Sign in to access favorite dishes.'));
     }
 
@@ -112,15 +114,6 @@ export class FavoriteDishesStore {
       return error.message;
     }
     return `Could not ${action} favorite dishes. Please try again.`;
-  }
-
-  private currentAccountId(): string | null {
-    try {
-      const account = JSON.parse(sessionStorage.getItem('currentAccount') ?? 'null');
-      return typeof account?.uuid === 'string' ? account.uuid : null;
-    } catch {
-      return null;
-    }
   }
 
   private normalize(name: string): string {

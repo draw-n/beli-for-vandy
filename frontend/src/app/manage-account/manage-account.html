@@ -1,0 +1,46 @@
+<main class="page-layout">
+  <header>
+    <h1 class="page-title">Manage Account</h1>
+    <p class="page-description">Review account settings and permanently delete your account.</p>
+  </header>
+
+  <section class="delete-card" aria-labelledby="delete-account-heading">
+    <h2 id="delete-account-heading">Delete account</h2>
+    <p class="warning-copy">This permanently deletes your account and its associated data.</p>
+
+    <form #deleteForm="ngForm" (ngSubmit)="deleteAccount()">
+      <mat-form-field appearance="outline">
+        <mat-label>Email</mat-label>
+        <input
+          matInput
+          name="deleteEmail"
+          type="email"
+          [(ngModel)]="deleteRequest.email"
+          required
+          email
+        />
+        <mat-icon matSuffix>mail</mat-icon>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Password</mat-label>
+        <input
+          matInput
+          name="deletePassword"
+          type="password"
+          [(ngModel)]="deleteRequest.password"
+          required
+        />
+        <mat-icon matSuffix>lock</mat-icon>
+      </mat-form-field>
+
+      <button mat-flat-button color="warn" type="submit" [disabled]="deleteForm.invalid || confirming || deleting">
+        {{ deleting ? 'Deleting…' : 'Delete account' }}
+      </button>
+
+      @if (deleteMessage) {
+        <p class="delete-message" role="alert">{{ deleteMessage }}</p>
+      }
+    </form>
+  </section>
+</main>
