@@ -28,6 +28,13 @@ Staging and production share a single Vercel project; every push to `main` trigg
 
 **Expected duration:** Vercel build ~2–4 min; health poll + smoke tests ~1–3 min extra.
 
+The smoke tests use the origin of `STAGING_API_URL` as the frontend origin.
+If the frontend uses a different origin, set the GitHub Actions repository
+variable `STAGING_FRONTEND_ORIGIN` to its exact origin (scheme, host, and
+non-default port, with no path). That origin must also be listed in the
+staging backend's `CORS_ORIGINS`. The tests use the session cookie and CSRF
+token and log out when finished.
+
 ---
 
 ## Promote to production
@@ -102,6 +109,9 @@ The free cluster caps connections and storage. If the backend logs `MongoNetwork
 If the **Deploy to production** workflow fails with a `curl` error on the deploy-hook step, the `VERCEL_PRODUCTION_DEPLOY_HOOK_URL` secret may have been rotated. Regenerate the hook in the Vercel dashboard (Settings → Git → Deploy Hooks) and update the GitHub secret.
 
 If smoke tests fail with `401` on login, check that `STAGING_TEST_USERNAME` / `STAGING_TEST_PASSWORD` still match a valid account on staging.
+
+If login fails with `403` for an untrusted origin, check that the smoke-test
+frontend origin exactly matches an entry in the staging backend's `CORS_ORIGINS`.
 
 ### Vercel deployment blocked
 Vercel rejects pushes from GitHub accounts that are not members of the Vercel project. Add any new contributor's GitHub account to the Vercel project (Settings → Members) or use a service-account commit author.
