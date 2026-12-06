@@ -140,5 +140,56 @@
     </div>
   }
 
+  <section class="review-reactions" aria-label="Review reactions">
+    <div class="reaction-actions">
+      @if (canReact) {
+        <button
+          mat-button
+          type="button"
+          [attr.aria-label]="(review.likedByMe ? 'Unlike' : 'Like') + ' review'"
+          [attr.aria-pressed]="review.likedByMe ?? false"
+          [disabled]="reactionBusy"
+          (click)="toggleLike()"
+        >
+          <mat-icon>{{ review.likedByMe ? 'thumb_up' : 'thumb_up_off_alt' }}</mat-icon>
+          {{ review.likeCount ?? 0 }} {{ (review.likeCount ?? 0) === 1 ? 'like' : 'likes' }}
+        </button>
+      } @else {
+        <span>{{ review.likeCount ?? 0 }} {{ (review.likeCount ?? 0) === 1 ? 'like' : 'likes' }}</span>
+      }
+    </div>
+
+    @for (comment of review.comments ?? []; track comment.uuid) {
+      <div class="review-comment">
+        <strong>{{ comment.username }}</strong>
+        <span>{{ comment.text }}</span>
+        <time [attr.datetime]="comment.createdAt.toISOString()">{{ comment.createdAt | date: 'medium' }}</time>
+      </div>
+    }
+
+    @if (canReact) {
+      <form class="comment-form" (submit)="addComment($event)">
+        <label class="visually-hidden" [for]="'comment-' + review.uuid">Add a comment</label>
+        <textarea
+          [id]="'comment-' + review.uuid"
+          maxlength="1000"
+          placeholder="Write a comment..."
+          [value]="commentText"
+          [disabled]="reactionBusy"
+          (input)="commentText = $any($event.target).value"
+        ></textarea>
+        <button mat-stroked-button type="submit" [disabled]="reactionBusy || !commentText.trim()">
+          Comment
+        </button>
+      </form>
+    } @else if (!moderationView) {
+      <a routerLink="/login">Sign in to like or comment</a>
+    }
+
+    @if (reactionError) {
+      <p role="alert" class="reaction-error">{{ reactionError }}</p>
+    }
+  </section>
+
   <mat-divider></mat-divider>
 </article>

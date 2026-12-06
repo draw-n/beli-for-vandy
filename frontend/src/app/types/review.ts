@@ -13,6 +13,17 @@ export interface Review {
   moderationStatus?: 'needs_review' | 'reviewed';
   moderatedAt?: Date | null;
   moderatedBy?: string | null;
+  likeCount?: number;
+  likedByMe?: boolean;
+  comments?: ReviewComment[];
+}
+
+export interface ReviewComment {
+  uuid: string;
+  userId: string;
+  username: string;
+  text: string;
+  createdAt: Date;
 }
 
 export interface ReviewResponse {
@@ -30,4 +41,15 @@ export interface ReviewResponse {
   moderation_status?: 'needs_review' | 'reviewed';
   moderated_at?: string | null;
   moderated_by?: string | null;
+  like_count?: number;
+  liked_by_me?: boolean;
+  comments?: ReviewCommentResponse[];
+}
+
+export interface ReviewCommentResponse {
+  uuid: string;
+  user_id: string;
+  username: string;
+  text: string;
+  created_at: string;
 }
