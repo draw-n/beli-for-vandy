@@ -1,3 +1,4 @@
+import { authGuard } from './auth.guards';
 import { routes } from './app.routes';
 
 describe('App routes', () => {
@@ -29,6 +30,12 @@ describe('App routes', () => {
 
   it('should include the profile route', () => {
     expect(routes.some((route) => route.path === 'profile')).toBe(true);
+  });
+
+  it('protects account management with the authentication guard', () => {
+    const manageAccount = routes.find((route) => route.path === 'manage-account');
+
+    expect(manageAccount?.canActivate).toContain(authGuard);
   });
 
   it('should include the friends route', () => {

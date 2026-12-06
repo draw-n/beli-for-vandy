@@ -9,7 +9,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 
 import { AccountApi } from '../api/account.api';
-import { AccountCreateRequest, AccountDeleteRequest } from '../types/auth';
+import { AccountCreateRequest } from '../types/auth';
 
 @Component({
   selector: 'app-account',
@@ -31,16 +31,9 @@ export class Register {
 
   createRequest: AccountCreateRequest = this.emptyCreateRequest();
 
-  deleteRequest: AccountDeleteRequest = {
-    email: '',
-    password: '',
-  };
-
   createMessage = '';
-  deleteMessage = '';
 
   creating = false;
-  deleting = false;
 
   createAccount(): void {
     this.creating = true;
@@ -57,37 +50,12 @@ export class Register {
         this.createRequest = this.emptyCreateRequest();
         this.creating = false;
         this.changeDetector.markForCheck();
-        void this.router.navigate(['/locations']);
+        void this.router.navigate(['/login']);
       },
 
       error: (error: HttpErrorResponse) => {
         this.createMessage = this.errorMessage(error, 'Could not create the account.');
         this.creating = false;
-        this.changeDetector.markForCheck();
-      },
-    });
-  }
-
-  deleteAccount(): void {
-    this.deleting = true;
-    this.deleteMessage = '';
-
-    this.accountApi.delete(this.deleteRequest).subscribe({
-      next: () => {
-        this.deleteMessage = 'Account deleted.';
-
-        this.deleteRequest = {
-          email: '',
-          password: '',
-        };
-
-        this.deleting = false;
-        this.changeDetector.markForCheck();
-      },
-
-      error: (error: HttpErrorResponse) => {
-        this.deleteMessage = this.errorMessage(error, 'Could not delete the account.');
-        this.deleting = false;
         this.changeDetector.markForCheck();
       },
     });
