@@ -117,15 +117,14 @@ test('buttons and tags use the sign-up palette throughout the app', async ({ pag
 
   const authenticatedPage = await page.context().newPage();
   await setup(authenticatedPage, true);
-  await authenticatedPage.goto('/profile');
+  await authenticatedPage.goto('/manage-account');
   const outlined = authenticatedPage.getByRole('button', { name: 'Delete account' });
   await authenticatedPage.getByLabel('Password', { exact: true }).fill('password');
   await expect(outlined).toBeEnabled();
-  await expect.poll(() => outlined.evaluate((element) => getComputedStyle(element).borderColor)).toBe(primaryStyle.background);
   expect(await outlined.evaluate((element) => {
     const style = getComputedStyle(element);
-    return { border: style.borderColor, color: style.color, radius: style.borderRadius };
-  })).toEqual({ border: primaryStyle.background, color: 'rgb(93, 73, 47)', radius: primaryStyle.radius });
+    return { background: style.backgroundColor, color: style.color, radius: style.borderRadius };
+  })).toEqual(primaryStyle);
 
   await page.goto('/locations/hall-0');
   const reviewButton = page.getByRole('button', { name: 'Rate & review' });
@@ -176,7 +175,7 @@ test('pages share responsive content spacing and heading typography', async ({ p
   await setup(authenticatedPage, true);
   const anonymousPages = ['/login', '/register'];
   const authenticatedPages = [
-    '/locations', '/locations/hall-0', '/profile', '/users/user-2',
+    '/locations', '/locations/hall-0', '/profile', '/manage-account', '/users/user-2',
     '/friends', '/friend-feed', '/favorite-dishes', '/rankings', '/moderation', '/admin',
   ];
 
@@ -207,7 +206,8 @@ test(`all pages and interactive layouts fit at ${width}px`, async ({ page }) => 
   ];
   const authenticatedPages = [
     ['/locations', 'Dining spots'], ['/locations/hall-0', 'Reviews'],
-    ['/profile', 'Dining rankings'], ['/users/user-2', 'Dining rankings'],
+    ['/profile', 'Dining rankings'], ['/manage-account', 'Manage Account'],
+    ['/users/user-2', 'Dining rankings'],
     ['/friends', 'Find your people.'], ['/friend-feed', 'Friend Feed'],
     ['/favorite-dishes', 'Favorite dishes'], ['/rankings', 'My rankings'],
     ['/moderation', 'Moderation dashboard'], ['/admin', 'Moderation dashboard'],

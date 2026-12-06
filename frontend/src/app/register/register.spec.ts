@@ -64,10 +64,13 @@ describe('Register', () => {
     );
     expect(component.createMessage).toBe('Username already exists');
     expect(component.creating).toBe(false);
+    expect(TestBed.inject(Router).navigate).not.toHaveBeenCalled();
   });
 
   it('does not show account deletion on the signup page', () => {
     fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.delete-section')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain('Delete account');
   });
 });

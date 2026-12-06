@@ -1,0 +1,48 @@
+:host {
+  display: block;
+  min-height: 100vh;
+  background: #f7f5ef;
+}
+
+.delete-card {
+  box-sizing: border-box;
+  max-width: 640px;
+  margin: 2rem auto 0;
+  padding: 2rem;
+  border: 1px solid #e5e1d8;
+  border-left: 4px solid #b3261e;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 4px 16px #00000014;
+}
+
+.delete-card h2 {
+  margin: 0 0 .75rem;
+  color: #333;
+  font-size: 1.25rem;
+}
+
+.warning-copy {
+  margin: 0 0 1.25rem;
+  color: #666;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+}
+
+mat-form-field {
+  width: 100%;
+}
+
+.delete-message {
+  margin: 1rem 0 0;
+  color: #8c1d18;
+}
+
+@media (max-width: 575.98px) {
+  .delete-card {
+    padding: 1.25rem;
+  }
+}

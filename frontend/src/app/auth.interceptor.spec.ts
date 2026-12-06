@@ -1,8 +1,8 @@
-import { provideHttpClient, withInterceptors, HttpClient } from '@angular/common/http';
+import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { Router } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
+
 import { apiBaseUrl } from './api/api-base-url';
 import { authInterceptor } from './auth.interceptor';
 import { AuthService } from './auth.service';
@@ -12,6 +12,7 @@ describe('authInterceptor', () => {
   let http: HttpTestingController;
   let client: HttpClient;
   let auth: AuthService;
+  let router: Router;
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -24,6 +25,8 @@ describe('authInterceptor', () => {
     http = TestBed.inject(HttpTestingController);
     client = TestBed.inject(HttpClient);
     auth = TestBed.inject(AuthService);
+    router = TestBed.inject(Router);
+    vi.spyOn(router, 'navigate').mockResolvedValue(true);
     authenticate(auth);
   });
 
@@ -73,14 +76,41 @@ describe('authInterceptor', () => {
   });
 
   it('does not clear local state or redirect after an unrelated API 401', () => {
-    const router = TestBed.inject(Router);
-    const navigate = vi.spyOn(router, 'navigate');
     client.get('https://unrelated.example/private').subscribe({ error: () => undefined });
     http.expectOne('https://unrelated.example/private').flush(
       { detail: 'Unauthorized' },
       { status: 401, statusText: 'Unauthorized' },
     );
     expect(auth.isAuthenticated).toBe(true);
-    expect(navigate).not.toHaveBeenCalled();
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
+  it('does not expire the session after account deletion credential verification fails', () => {
+    client.delete(`${apiBaseUrl}/accounts`, {
+      body: { email: 'test@example.com', password: 'wrong' },
+    }).subscribe({ error: () => undefined });
+    http.expectOne(`${apiBaseUrl}/accounts`).flush(
+      { detail: 'Invalid email or password' },
+      { status: 401, statusText: 'Unauthorized' },
+    );
+
+    expect(auth.isAuthenticated).toBe(true);
+    expect(auth.sessionExpired()).toBe(false);
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
+  it('expires the session and redirects after a protected API rejects it', () => {
+    client.get(`${apiBaseUrl}/reviews/`).subscribe({ error: () => undefined });
+    http.expectOne(`${apiBaseUrl}/reviews/`).flush(
+      { detail: 'Invalid or expired session' },
+      { status: 401, statusText: 'Unauthorized' },
+    );
+
+    expect(auth.isAuthenticated).toBe(false);
+    expect(auth.sessionExpired()).toBe(true);
+    expect(router.navigate).toHaveBeenCalledWith(
+      ['/login'],
+      { queryParams: { reason: 'session-expired' } },
+    );
   });
 });

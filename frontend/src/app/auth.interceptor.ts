@@ -30,7 +30,8 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
   return next(authorizedRequest).pipe(
     catchError((error: unknown) => {
       const invalidDeletionCredentials = request.method === 'DELETE'
-        && request.url === `${apiBaseUrl}/accounts`
+        && browser
+        && isApiPath(request.url, '/accounts', apiOrigin)
         && error instanceof HttpErrorResponse
         && error.error?.detail === 'Invalid email or password';
       const sessionEndpoint = ['/accounts/login', '/accounts/me', '/accounts/logout']

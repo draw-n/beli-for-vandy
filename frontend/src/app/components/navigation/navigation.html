@@ -15,6 +15,7 @@
         <mat-icon>logout</mat-icon>
         {{ loggingOut ? 'Logging out...' : 'Logout' }}
       </button>
+      <a routerLink="/manage-account" routerLinkActive="active" ariaCurrentWhenActive="page">Manage Account</a>
     </nav>
     @if (logoutMessage) {
       <p role="alert">{{ logoutMessage }}</p>
