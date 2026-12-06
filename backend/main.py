@@ -31,6 +31,14 @@ from controllers.security_logging import log_security_failure
 from database import client, db
 from settings import get_settings
 
+import sentry_sdk
+
+sentry_sdk.init(
+    dsn="https://42debc52b18288f9626c75e91be53d0e@o4512552440233984.ingest.us.sentry.io/4512552450129920",
+    # To customize collected data (user info, request bodies, AI inputs/outputs),
+    # see https://docs.sentry.io/platforms/python/data-management/data-collected/
+    # data_collection={"user_info": False},
+)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -183,6 +191,9 @@ app.include_router(api_router)
 async def root():
     return {"message": "Beli for Vanderbilt API is up and running!"}
 
+@app.get("/sentry-debug")
+async def trigger_error():
+    division_by_zero = 1 / 0
 
 if __name__ == "__main__":
     settings = get_settings()
