@@ -112,9 +112,11 @@ The Docker Images GitHub Actions workflow builds both images for pull requests a
 publishes `frontend` and `backend` images to GHCR on pushes to `main`. Published images
 include the commit SHA and `latest` tags.
 
-The frontend Nginx image proxies `/api/` to the backend without stripping the path
-or changing cookies. The Vercel deployment uses the checked-in `/api/*` service
-rewrite. Production must terminate TLS at the public edge, use an exact
+The frontend image serves static files; Vercel routes `/api/*` directly to the
+backend using the checked-in service rewrite. Docker Compose mounts a separate
+local Nginx configuration that proxies `/api/` to the backend without stripping
+the path or changing cookies. Other deployments must provide their own same-origin
+`/api/` routing. Production must terminate TLS at the public edge, use an exact
 `CORS_ORIGINS` allowlist, and set `APP_ENVIRONMENT=production` with
 `SESSION_COOKIE_SECURE=true`; the local Compose exception is development-only.
 Session releases must deploy a matching frontend/backend pair. See
