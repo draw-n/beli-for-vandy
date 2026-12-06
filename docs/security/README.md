@@ -1,5 +1,9 @@
 # Security scanning and coverage
 
+For the session-authentication release, deployment configuration, cutover, and
+rollback requirements are documented in
+[`session-deployment.md`](./session-deployment.md).
+
 ## CI security stage
 
 The `Security gate` job in the `CI` workflow runs in parallel with `Quality gate` for every

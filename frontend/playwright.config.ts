@@ -29,8 +29,10 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 30_000,
       env: {
-        AUTH_TOKEN_SECRET: 'local-playwright-only-signing-secret',
         MONGODB_URI: 'mongodb://127.0.0.1:27017/beli_frontend_integration',
+        APP_ENVIRONMENT: 'development',
+        SESSION_COOKIE_SECURE: 'false',
+        CORS_ORIGINS: '["http://127.0.0.1:14200"]',
       },
     },
     {

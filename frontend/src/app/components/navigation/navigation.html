@@ -11,10 +11,14 @@
       @if (auth.isModerator) {
         <a routerLink="/moderation" routerLinkActive="active" ariaCurrentWhenActive="page">Moderation</a>
       }
-      <button mat-button class="logout" type="button" (click)="logout()">
+      <button mat-button class="logout" type="button" (click)="logout()" [disabled]="loggingOut">
         <mat-icon>logout</mat-icon>
-        Logout
+        {{ loggingOut ? 'Logging out...' : 'Logout' }}
       </button>
+      <a routerLink="/manage-account" routerLinkActive="active" ariaCurrentWhenActive="page">Manage Account</a>
     </nav>
+    @if (logoutMessage) {
+      <p role="alert">{{ logoutMessage }}</p>
+    }
   </header>
 }

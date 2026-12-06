@@ -101,16 +101,61 @@ API_BASE_URL=/api npm run build
 
 ### Docker
 
-The Docker deployment runs the Angular frontend through Nginx and the FastAPI backend
-as separate containers. Build and run the local stack from the repository root:
+The local Compose stack runs three services: the Angular production build served by
+unprivileged Nginx, the FastAPI backend, and MongoDB 8 with data persisted in the
+`mongo_data` named volume. The frontend reverse-proxies `/api/` requests to the backend;
+the database is not published to the host.
+
+For a clean local setup, clone the repository, create the backend environment file from
+the safe template, and set a fresh random `AUTH_TOKEN_SECRET` in that file before
+starting the stack:
 
 ```bash
+git clone https://github.com/draw-n/beli-for-vandy.git
+cd beli-for-vandy
+cp backend/.env.example backend/.env
+# Replace the AUTH_TOKEN_SECRET placeholder in backend/.env with a fresh random value.
 docker compose up --build
 ```
 
-The Docker Images GitHub Actions workflow builds both images for pull requests and
-publishes `frontend` and `backend` images to GHCR on pushes to `main`. Published images
-include the commit SHA and `latest` tags.
+On Windows PowerShell, use `Copy-Item backend\.env.example backend\.env` for the copy
+step. `backend/.env` is ignored by Git and excluded from the Docker build context; Compose
+provides its values to the backend only at runtime. Do not put credentials in Dockerfiles
+or build arguments. `docker history --no-trunc` can be used to inspect image build
+commands; runtime environment values are not part of the image layers.
+
+Both images use multi-stage builds. The backend installs its pinned production
+requirements in a builder stage, then copies only those dependencies and application
+modules into a slim Python runtime. It runs as the unprivileged `app` user; development
+requirements, tests, seed utilities, and local environment files are excluded. The
+frontend is built with Node in the first stage and copied into the small, unprivileged
+Nginx runtime image. The production Angular build disables source maps, and the runtime
+image contains only the static browser output—not Node, Angular CLI, or test tools.
+`frontend/package-lock.json` is committed and `npm ci` makes the build use its locked
+dependency graph; backend production dependencies are pinned in
+[`backend/requirements.txt`](backend/requirements.txt).
+
+The local stack is defined in [`docker-compose.yml`](docker-compose.yml), with the
+frontend and backend build instructions in [`frontend/Dockerfile`](frontend/Dockerfile)
+and [`backend/Dockerfile`](backend/Dockerfile). The Docker Images GitHub Actions workflow
+builds both images and publishes them to GHCR on pushes to `main`.
+
+Production hosting is also containerized: `vercel.json` defines separate frontend and
+backend container services and routes `/api/*` to the backend and other requests to the
+frontend. MongoDB Atlas remains the managed production database; only the application
+services are containerized. There is no separate non-containerized frontend/backend
+hosting split. See [`vercel.json`](vercel.json) for the production routing configuration.
+
+The frontend image serves static files; Vercel routes `/api/*` directly to the
+backend using the checked-in service rewrite. Docker Compose mounts a separate
+local Nginx configuration that proxies `/api/` to the backend without stripping
+the path or changing cookies. Other deployments must provide their own same-origin
+`/api/` routing. Production must terminate TLS at the public edge, use an exact
+`CORS_ORIGINS` allowlist, and set `APP_ENVIRONMENT=production` with
+`SESSION_COOKIE_SECURE=true`; the local Compose exception is development-only.
+Session releases must deploy a matching frontend/backend pair. See
+[`docs/security/session-deployment.md`](docs/security/session-deployment.md) for
+cutover and rollback requirements.
 
 ### API documentation
 
@@ -185,7 +230,7 @@ backend backfills missing role, status, and security-version fields, then promot
 configured account only when no administrator exists. The setting is intentionally not a
 password or a public registration field; remove it after the first administrator is
 created. Subsequent role changes are administrator-only, require password re-entry, and
-invalidate the changed account's existing bearer tokens.
+invalidate the changed account's existing sessions.
 
 ## Main branch protection
 

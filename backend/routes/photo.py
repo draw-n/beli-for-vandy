@@ -3,7 +3,9 @@
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi.routing import APIRoute
 from motor.motor_asyncio import AsyncIOMotorGridFSBucket
+from starlette.requests import Request
 from starlette.responses import Response
 
 import database
@@ -19,7 +21,62 @@ from controllers.photo_storage import (
 )
 
 
-router = APIRouter(prefix="/photos", tags=["Photos"])
+# Allow normal multipart headers and boundaries while keeping the raw request
+# tightly bounded before Starlette spools uploaded file parts to disk.
+MAX_UPLOAD_REQUEST_BYTES = MAX_UPLOAD_BYTES + 64 * 1024
+
+
+class PhotoUploadRoute(APIRoute):
+    """Enforce the upload cap before FastAPI parses multipart form data."""
+
+    def get_route_handler(self):
+        route_handler = super().get_route_handler()
+
+        async def bounded_handler(request: Request):
+            if request.method != "POST":
+                return await route_handler(request)
+
+            content_length = request.headers.get("content-length")
+            if content_length is not None:
+                try:
+                    declared_size = int(content_length)
+                except ValueError as error:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Invalid Content-Length header.",
+                    ) from error
+                if declared_size > MAX_UPLOAD_REQUEST_BYTES:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                        detail="Upload request exceeds the maximum allowed size.",
+                    )
+
+            original_receive = request.receive
+            received_bytes = 0
+
+            async def bounded_receive():
+                nonlocal received_bytes
+                message = await original_receive()
+                if message["type"] == "http.request":
+                    received_bytes += len(message.get("body", b""))
+                    if received_bytes > MAX_UPLOAD_REQUEST_BYTES:
+                        raise HTTPException(
+                            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                            detail="Upload request exceeds the maximum allowed size.",
+                        )
+                return message
+
+            bounded_request = Request(request.scope, receive=bounded_receive)
+            return await route_handler(bounded_request)
+
+        return bounded_handler
+
+
+router = APIRouter(
+    prefix="/photos",
+    tags=["Photos"],
+    route_class=PhotoUploadRoute,
+)
 
 
 async def get_photo_bucket() -> Any:

@@ -15,18 +15,16 @@ describe('FavoriteDishApi', () => {
     });
     api = TestBed.inject(FavoriteDishApi);
     http = TestBed.inject(HttpTestingController);
-    sessionStorage.setItem('accessToken', 'favorite-token');
   });
 
   afterEach(() => {
     http.verify();
-    sessionStorage.removeItem('accessToken');
   });
 
-  it('loads, adds, and removes favorite dishes with bearer authentication', () => {
+  it('loads, adds, and removes favorite dishes without JavaScript-managed credentials', () => {
     api.getAll().subscribe();
     const get = http.expectOne(`${apiBaseUrl}/favorite-dishes/`);
-    expect(get.request.headers.get('Authorization')).toBe('Bearer favorite-token');
+    expect(get.request.headers.has('Authorization')).toBe(false);
     get.flush([]);
 
     api.add('Tacos', 'location-1', 'Commons').subscribe();
@@ -37,13 +35,13 @@ describe('FavoriteDishApi', () => {
       location_id: 'location-1',
       location_name: 'Commons',
     });
-    expect(post.request.headers.get('Authorization')).toBe('Bearer favorite-token');
+    expect(post.request.headers.has('Authorization')).toBe(false);
     post.flush({ uuid: 'dish-1', name: 'Tacos', created_at: '2026-10-18T12:00:00Z' });
 
     api.remove('dish/1').subscribe();
     const remove = http.expectOne(`${apiBaseUrl}/favorite-dishes/dish%2F1`);
     expect(remove.request.method).toBe('DELETE');
-    expect(remove.request.headers.get('Authorization')).toBe('Bearer favorite-token');
+    expect(remove.request.headers.has('Authorization')).toBe(false);
     remove.flush(null);
   });
 });

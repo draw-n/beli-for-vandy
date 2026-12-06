@@ -19,7 +19,7 @@ Beli for Vanderbilt helps Vanderbilt students, faculty, and staff discover dinin
 - Select the MongoDB database from the database name in `MONGODB_URI`; use `beli_db` only as the local-development fallback.
 - Structure the backend into model, controller, and API layers: models define application data, controllers coordinate application logic and persistence, and API modules define HTTP endpoints.
 - Deploy the Angular frontend and FastAPI backend as separate Docker containers. Publish images through the Docker Images GitHub Actions workflow; run the local stack with Docker Compose.
-- Support account creation and password-verified deletion only; do not add login or session functionality unless explicitly requested.
+- Support account creation, username/password login, and password-verified deletion. Authenticate with opaque random sessions whose SHA-256 token hashes, expiration, and account security version are stored in MongoDB. Use a host-only `__Host-` HttpOnly/Secure cookie in production, revoke only the current session on logout, and restrict insecure cookies to explicit development configuration. Require server-enforced CSRF protection for cookie-authenticated unsafe methods.
 - Keep secrets and environment-specific configuration in ignored `.env` files; document only safe placeholders in `.env.example`.
 - If a new architectural pattern is introduced, explicitly document it in this section.
 
