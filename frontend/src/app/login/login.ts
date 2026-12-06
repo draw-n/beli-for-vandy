@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AccountApi } from '../api/account.api';
 import { AuthService } from '../auth.service';
+import { AuthSessionService } from '../auth-session.service';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -30,11 +31,15 @@ export class LoginComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly accountApi = inject(AccountApi);
   private readonly changeDetector = inject(ChangeDetectorRef);
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
+  private readonly authSession = inject(AuthSessionService);
 
   username = '';
   password = '';
   loginMessage = '';
+  accountDeleted = this.route.snapshot.queryParamMap.get('reason') === 'account-deleted';
+  accountCreated = this.route.snapshot.queryParamMap.get('reason') === 'account-created';
+  sessionExpired = this.route.snapshot.queryParamMap.get('reason') === 'session-expired';
   loggingIn = false;
 
   onSubmit(): void {
@@ -49,16 +54,23 @@ export class LoginComponent {
       username: this.username,
       password: this.password,
     }).subscribe({
-      next: (account) => {
-        document.cookie = `mockAuth=${account.uuid}; path=/; SameSite=Lax`;
-        this.auth.setSession(account);
-        this.changeDetector.markForCheck();
-        const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
-        if (returnUrl?.startsWith('/') && !returnUrl.startsWith('//')) {
-          void this.router.navigateByUrl(returnUrl);
-        } else {
-          void this.router.navigate(['/locations']);
-        }
+      next: () => {
+        this.authSession.loginSucceeded().subscribe({
+          next: () => {
+            this.changeDetector.markForCheck();
+            const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+            if (returnUrl?.startsWith('/') && !returnUrl.startsWith('//')) {
+              void this.router.navigateByUrl(returnUrl);
+            } else {
+              void this.router.navigate(['/locations']);
+            }
+          },
+          error: () => {
+            this.loginMessage = 'Signed in, but could not restore your session. Please retry.';
+            this.loggingIn = false;
+            this.changeDetector.markForCheck();
+          },
+        });
       },
       error: (error: HttpErrorResponse) => {
         this.loginMessage = error.error?.detail ?? 'Could not log in.';

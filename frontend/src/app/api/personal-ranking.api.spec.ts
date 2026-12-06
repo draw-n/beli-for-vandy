@@ -10,7 +10,6 @@ describe('PersonalRankingApi HTTP contract', () => {
   let http: HttpTestingController;
 
   beforeEach(() => {
-    sessionStorage.setItem('accessToken', 'test-token');
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
@@ -20,22 +19,21 @@ describe('PersonalRankingApi HTTP contract', () => {
 
   afterEach(() => {
     http.verify();
-    sessionStorage.clear();
   });
 
-  it('gets rankings and passes the Authorization header', () => {
+  it('gets rankings without JavaScript-managed credentials', () => {
     const response = { rated: [], unrated: [] };
     let received: unknown;
     api.getMyRankings().subscribe((r) => (received = r));
 
     const req = http.expectOne(`${baseUrl}/`);
     expect(req.request.method).toBe('GET');
-    expect(req.request.headers.get('Authorization')).toBe('Bearer test-token');
+    expect(req.request.headers.has('Authorization')).toBe(false);
     req.flush(response);
     expect(received).toEqual(response);
   });
 
-  it('sets a rating with PUT to the correct URL with body and Authorization header', () => {
+  it('sets a rating with PUT to the correct URL and body', () => {
     const response = {
       uuid: 'r-1', location_id: 'loc-1', rating: 8,
       created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
@@ -46,7 +44,7 @@ describe('PersonalRankingApi HTTP contract', () => {
     const req = http.expectOne(`${baseUrl}/loc-1`);
     expect(req.request.method).toBe('PUT');
     expect(req.request.body).toEqual({ rating: 8 });
-    expect(req.request.headers.get('Authorization')).toBe('Bearer test-token');
+    expect(req.request.headers.has('Authorization')).toBe(false);
     req.flush(response);
     expect(received).toEqual(response);
   });
@@ -56,8 +54,7 @@ describe('PersonalRankingApi HTTP contract', () => {
     http.expectOne(`${baseUrl}/loc%2F1`).flush({});
   });
 
-  it('omits the Authorization header when no token is in sessionStorage', () => {
-    sessionStorage.removeItem('accessToken');
+  it('does not attach a bearer Authorization header', () => {
     api.getMyRankings().subscribe();
     const req = http.expectOne(`${baseUrl}/`);
     expect(req.request.headers.has('Authorization')).toBe(false);
@@ -75,7 +72,7 @@ describe('PersonalRankingApi HTTP contract', () => {
     expect(receivedStatus).toBe(401);
   });
 
-  it('gets friend rankings with GET to /users/:userId and Authorization header', () => {
+  it('gets friend rankings with GET to /users/:userId without a bearer header', () => {
     const response = [
       { rank: 1, location_id: 'loc-1', location_name: 'Commons', rating: 9, uuid: 'r-1' },
     ];
@@ -84,7 +81,7 @@ describe('PersonalRankingApi HTTP contract', () => {
 
     const req = http.expectOne(`${baseUrl}/users/user-abc`);
     expect(req.request.method).toBe('GET');
-    expect(req.request.headers.get('Authorization')).toBe('Bearer test-token');
+    expect(req.request.headers.has('Authorization')).toBe(false);
     req.flush(response);
     expect(received).toEqual(response);
   });
@@ -94,8 +91,7 @@ describe('PersonalRankingApi HTTP contract', () => {
     http.expectOne(`${baseUrl}/users/user%2Fspecial`).flush([]);
   });
 
-  it('omits Authorization header in getFriendRankings when no token is in sessionStorage', () => {
-    sessionStorage.removeItem('accessToken');
+  it('does not attach a bearer header to friend rankings', () => {
     api.getFriendRankings('user-abc').subscribe();
     const req = http.expectOne(`${baseUrl}/users/user-abc`);
     expect(req.request.headers.has('Authorization')).toBe(false);

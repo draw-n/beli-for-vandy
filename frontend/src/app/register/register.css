@@ -29,6 +29,7 @@
   color: #866d4b;
 }
 
+.register-header p,
 .delete-section p,
 .login-prompt {
   color: #666;
@@ -92,7 +93,7 @@ button {
   font-size: 14px;
 }
 
-@media (max-width: 575.98px) {
+@media (max-width: 600px) {
   .register-card {
     padding: 28px 20px;
   }

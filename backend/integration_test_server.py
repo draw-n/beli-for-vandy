@@ -12,6 +12,10 @@ from gridfs.errors import NoFile
 from mongomock_motor import AsyncMongoMockClient
 
 import database
+from controllers.login_rate_limit import (
+    ACCOUNT_CREATION_WINDOW,
+    FixedWindowRateLimiter,
+)
 
 
 _client = AsyncMongoMockClient()
@@ -92,9 +96,18 @@ from routes.location import router as location_router  # noqa: E402
 from routes.personal_ranking import router as personal_ranking_router  # noqa: E402
 from routes.photo import get_photo_bucket, router as photo_router  # noqa: E402
 from routes.review import router as review_router  # noqa: E402
-from routes.user import router as user_router  # noqa: E402
+from routes.user import (  # noqa: E402
+    get_account_creation_limiter,
+    router as user_router,
+)
 
 app.dependency_overrides[get_photo_bucket] = lambda: photo_bucket
+# E2E workflows create several accounts; rate-limit behavior has backend tests.
+app.dependency_overrides[get_account_creation_limiter] = lambda: FixedWindowRateLimiter(
+    database.db.get_collection("account_creation_attempts"),
+    limit=100,
+    window=ACCOUNT_CREATION_WINDOW,
+)
 app.include_router(user_router)
 app.include_router(location_router)
 app.include_router(review_router)

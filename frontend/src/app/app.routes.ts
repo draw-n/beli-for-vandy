@@ -11,6 +11,7 @@ import { RankingsPage } from './rankings/rankings';
 import { authGuard, guestGuard, moderatorGuard, adminGuard } from './auth.guards';
 import { ModerationDashboard } from './moderation/moderation';
 import { FriendFeed } from './friend-feed/friend-feed';
+import { ManageAccount } from './manage-account/manage-account';
 
 export const routes: Routes = [
   {
@@ -40,6 +41,11 @@ export const routes: Routes = [
     path: 'profile',
     canActivate: [authGuard],
     component: Profile,
+  },
+  {
+    path: 'manage-account',
+    canActivate: [authGuard],
+    component: ManageAccount,
   },
   {
     path: 'users/:id',

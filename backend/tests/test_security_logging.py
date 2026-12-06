@@ -3,11 +3,8 @@ import logging
 
 import pytest
 
-from controllers.auth import issue_access_token
+from auth_helpers import session_cookie_headers
 from http import HTTPStatus
-
-
-TEST_TOKEN_SECRET = "backend-test-secret-with-sufficient-entropy"
 
 
 @pytest.mark.asyncio
@@ -24,10 +21,9 @@ async def test_authentication_and_authorization_failures_log_sanitized_events(
         headers={"Authorization": f"Bearer {bearer_token}"},
         json={"password": password},
     )
-    token, _ = issue_access_token("user-123", TEST_TOKEN_SECRET)
     forbidden = await client.get(
         "/accounts",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=session_cookie_headers("user-123"),
     )
 
     assert unauthenticated.status_code == HTTPStatus.UNAUTHORIZED

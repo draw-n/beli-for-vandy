@@ -4,7 +4,7 @@ import { Observable } from 'rxjs';
 
 import {
   Account,
-  AccountLoginResponse,
+  AuthenticatedAccountResponse,
   AccountCreateRequest,
   AccountDeleteRequest,
   AccountLoginRequest,
@@ -31,8 +31,16 @@ export class AccountApi {
     return this.http.post<Account>(this.accountsUrl, request);
   }
 
-  login(request: AccountLoginRequest): Observable<AccountLoginResponse> {
-    return this.http.post<AccountLoginResponse>(`${this.accountsUrl}/login`, request);
+  login(request: AccountLoginRequest): Observable<Account> {
+    return this.http.post<Account>(`${this.accountsUrl}/login`, request);
+  }
+
+  me(): Observable<AuthenticatedAccountResponse> {
+    return this.http.get<AuthenticatedAccountResponse>(`${this.accountsUrl}/me`);
+  }
+
+  logout(): Observable<void> {
+    return this.http.post<void>(`${this.accountsUrl}/logout`, {});
   }
 
   delete(request: AccountDeleteRequest): Observable<void> {
