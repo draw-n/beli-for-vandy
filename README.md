@@ -13,6 +13,15 @@ Have you ever felt like you wasted a meal swipe at a Vanderbilt dining hall? Wou
 - Add/remove new friends
 - Be able to check friends' ratings and reviews
 - Write dining hall reviews with integer ratings from 1 (lowest) to 10 (highest), and filter by breakfast, lunch, and dinner
+- Like and comment on reviews while signed in
+
+### Review reactions API
+
+Signed-in users can like/unlike visible reviews with `PUT /reviews/{review_id}/likes`
+and `DELETE /reviews/{review_id}/likes`, and add a comment with
+`POST /reviews/{review_id}/comments` using `{"text":"..."}` (1–1000 characters).
+Review responses include the like count, whether the signed-in user liked the
+review, and its comments. Like and comment actions require a bearer token.
 
 ### Rating scale
 

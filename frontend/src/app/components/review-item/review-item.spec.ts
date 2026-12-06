@@ -27,7 +27,11 @@ const review: Review = {
 describe('Reusable review item', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+      ],
     });
   });
 
@@ -213,6 +217,84 @@ describe('Reusable review item', () => {
       .toBe('true');
   });
 
+  it('lets a signed-in user like a review and post a comment', () => {
+    authenticate(TestBed.inject(AuthService), { uuid: 'user-1' });
+    const fixture = TestBed.createComponent(ReviewItem);
+    const http = TestBed.inject(HttpTestingController);
+    fixture.componentRef.setInput('review', review);
+    fixture.detectChanges();
+
+    http.expectOne(`${apiBaseUrl}/favorite-dishes/`).flush([]);
+    fixture.detectChanges();
+
+    const likeButton = fixture.nativeElement.querySelector(
+      '.reaction-actions button',
+    ) as HTMLButtonElement;
+    likeButton.click();
+    const like = http.expectOne(`${apiBaseUrl}/reviews/review-1/likes`);
+    expect(like.request.method).toBe('PUT');
+    expect(like.request.withCredentials).toBe(true);
+    expect(like.request.headers.get('X-CSRF-Token')).toBe('test-csrf-token');
+    expect(like.request.headers.has('Authorization')).toBe(false);
+    like.flush({
+      uuid: 'review-1',
+      like_count: 1,
+      liked_by_me: true,
+      comments: [{
+        uuid: 'comment-1',
+        user_id: 'friend-1',
+        username: 'friend',
+        text: 'Looks tasty!',
+        created_at: '2026-10-18T12:00:00Z',
+      }],
+    });
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('.reaction-actions button')?.getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(fixture.nativeElement.textContent).toContain('Looks tasty!');
+
+    const textarea = fixture.nativeElement.querySelector('.comment-form textarea') as HTMLTextAreaElement;
+    textarea.value = 'Thanks!';
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('.comment-form button') as HTMLButtonElement).click();
+
+    const commentRequest = http.expectOne(`${apiBaseUrl}/reviews/review-1/comments`);
+    expect(commentRequest.request.method).toBe('POST');
+    expect(commentRequest.request.body).toEqual({ text: 'Thanks!' });
+    expect(commentRequest.request.withCredentials).toBe(true);
+    expect(commentRequest.request.headers.get('X-CSRF-Token')).toBe('test-csrf-token');
+    expect(commentRequest.request.headers.has('Authorization')).toBe(false);
+    commentRequest.flush({
+      uuid: 'review-1',
+      like_count: 1,
+      liked_by_me: true,
+      comments: [
+        {
+          uuid: 'comment-1',
+          user_id: 'friend-1',
+          username: 'friend',
+          text: 'Looks tasty!',
+          created_at: '2026-10-18T12:00:00Z',
+        },
+        {
+          uuid: 'comment-2',
+          user_id: 'user-1',
+          username: 'user',
+          text: 'Thanks!',
+          created_at: '2026-10-18T12:01:00Z',
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Thanks!');
+    expect((fixture.nativeElement.querySelector('.comment-form textarea') as HTMLTextAreaElement).value)
+      .toBe('');
+  });
+
   it('renders normally when photoIds is empty or missing', () => {
     for (const photoIds of [[], undefined]) {
       const fixture = TestBed.createComponent(ReviewItem);
@@ -342,12 +424,6 @@ describe('Reusable review item', () => {
   );
 
   it('submits a review report with the authenticated request', () => {
-    TestBed.configureTestingModule({
-      providers: [
-        provideHttpClient(withInterceptors([authInterceptor])),
-        provideHttpClientTesting(),
-      ],
-    });
     authenticate(TestBed.inject(AuthService), { uuid: 'reporter' });
 
     const fixture = TestBed.createComponent(ReviewItem);

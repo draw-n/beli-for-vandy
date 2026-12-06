@@ -1,9 +1,13 @@
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
 
 import { apiBaseUrl } from './api-base-url';
 import { ReviewApi, type ReviewCreateRequest } from './review.api';
+import { authInterceptor } from '../auth.interceptor';
+import { AuthService } from '../auth.service';
+import { authenticate } from '../testing/auth-test-helpers';
 
 const reviewRequest: ReviewCreateRequest = {
   user_id: 'user-1', location_id: 'location-1', rating: 9, note: 'Great meal',
@@ -16,9 +20,16 @@ describe('ReviewApi HTTP contract', () => {
   let http: HttpTestingController;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+        provideRouter([]),
+      ],
+    });
     api = TestBed.inject(ReviewApi);
     http = TestBed.inject(HttpTestingController);
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -87,6 +98,38 @@ describe('ReviewApi HTTP contract', () => {
     expect(request.request.method).toBe('DELETE');
     expect(request.request.headers.has('Authorization')).toBe(false);
     request.flush({ message: 'Review deleted successfully' });
+  });
+
+  it('sends session-authenticated like and unlike requests for encoded review IDs', () => {
+    authenticate(TestBed.inject(AuthService));
+    api.setLike('review/1', true).subscribe();
+    const like = http.expectOne(`${apiBaseUrl}/reviews/review%2F1/likes`);
+    expect(like.request.method).toBe('PUT');
+    expect(like.request.withCredentials).toBe(true);
+    expect(like.request.headers.get('X-CSRF-Token')).toBe('test-csrf-token');
+    expect(like.request.headers.has('Authorization')).toBe(false);
+    like.flush({ uuid: 'review/1' });
+
+    api.setLike('review/1', false).subscribe();
+    const unlike = http.expectOne(`${apiBaseUrl}/reviews/review%2F1/likes`);
+    expect(unlike.request.method).toBe('DELETE');
+    expect(unlike.request.withCredentials).toBe(true);
+    expect(unlike.request.headers.get('X-CSRF-Token')).toBe('test-csrf-token');
+    expect(unlike.request.headers.has('Authorization')).toBe(false);
+    unlike.flush({ uuid: 'review/1' });
+  });
+
+  it('posts session-authenticated comments', () => {
+    authenticate(TestBed.inject(AuthService));
+    api.addComment('review-1', 'Nice meal').subscribe();
+
+    const request = http.expectOne(`${apiBaseUrl}/reviews/review-1/comments`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ text: 'Nice meal' });
+    expect(request.request.withCredentials).toBe(true);
+    expect(request.request.headers.get('X-CSRF-Token')).toBe('test-csrf-token');
+    expect(request.request.headers.has('Authorization')).toBe(false);
+    request.flush({ uuid: 'review-1' });
   });
 
   it('uploads multipart photo data without a bearer token', () => {

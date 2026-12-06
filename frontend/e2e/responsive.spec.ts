@@ -55,13 +55,30 @@ async function setup(page: Page, authenticated = false): Promise<void> {
 }
 
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
-  expect(await page.evaluate(() => ({
-    viewport: document.documentElement.clientWidth,
-    document: document.documentElement.scrollWidth,
-  }))).toEqual({
-    viewport: page.viewportSize()!.width,
-    document: page.viewportSize()!.width,
+  const { documentWidth, overflowingElements } = await page.evaluate(() => {
+    const viewportWidth = document.documentElement.clientWidth;
+    const overflowingElements = Array.from(document.querySelectorAll('*'))
+      .map((element) => {
+        const bounds = element.getBoundingClientRect();
+        return {
+          element: `${element.tagName.toLowerCase()}${typeof element.className === 'string' && element.className
+            ? `.${element.className.trim().replace(/\s+/g, '.')}`
+            : ''}`,
+          right: Math.round(bounds.right * 100) / 100,
+        };
+      })
+      .filter(({ right }) => right > viewportWidth)
+      .sort((left, right) => right.right - left.right)
+      .slice(0, 5);
+    return {
+      documentWidth: document.documentElement.scrollWidth,
+      overflowingElements,
+    };
   });
+  expect(
+    documentWidth,
+    `Horizontal overflow at ${page.url()}: ${JSON.stringify(overflowingElements)}`,
+  ).toBe(page.viewportSize()!.width);
 }
 
 async function expectSharedPageTypography(page: Page, path: string, width: number): Promise<void> {
