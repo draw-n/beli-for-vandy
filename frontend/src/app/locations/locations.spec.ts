@@ -1,11 +1,13 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import type { LocationDetails } from '../types/location';
 import { apiBaseUrl } from '../api/api-base-url';
 
 import { Locations } from './locations';
+import { AuthService } from '../auth.service';
+import { authenticate } from '../testing/auth-test-helpers';
 
 describe('Locations', () => {
   let component: Locations;
@@ -89,9 +91,26 @@ describe('Locations', () => {
     http.verify();
   });
 
-  it('does not render a logout button in the page', () => {
-    fixture.detectChanges();
+  it('preserves local state when logout fails and clears it after a successful retry', () => {
+    const auth = TestBed.inject(AuthService);
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    authenticate(auth, { uuid: 'user-1' });
+    component.logout();
+    expect(auth.isAuthenticated).toBe(true);
+    const http = TestBed.inject(HttpTestingController);
+    const failedRequest = http.expectOne(`${apiBaseUrl}/accounts/logout`);
+    failedRequest.flush(
+      { detail: 'Unable to revoke session' },
+      { status: 503, statusText: 'Unavailable' },
+    );
+    expect(auth.isAuthenticated).toBe(true);
+    expect(component.logoutMessage).toContain('please retry');
 
-    expect(fixture.nativeElement.textContent).not.toContain('Logout');
+    component.logout();
+    const request = http.expectOne(`${apiBaseUrl}/accounts/logout`);
+    expect(request.request.method).toBe('POST');
+    request.flush(null);
+    expect(auth.isAuthenticated).toBe(false);
+    expect(auth.csrfTokenForRequest).toBeNull();
   });
 });

@@ -3,6 +3,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { ReviewDialog } from './review-dialog';
+import { AuthService } from '../../auth.service';
+import { authenticate } from '../../testing/auth-test-helpers';
 
 describe('ReviewDialog submission', () => {
   let component: ReviewDialog;
@@ -18,11 +20,11 @@ describe('ReviewDialog submission', () => {
         { provide: MAT_DIALOG_DATA, useValue: { locationId: 'location-1', locationName: 'Commons' } },
       ],
     });
+    authenticate(TestBed.inject(AuthService), { uuid: 'user-1' });
     component = TestBed.createComponent(ReviewDialog).componentInstance;
     http = TestBed.inject(HttpTestingController);
     dialog.close.mockClear();
     dialog.disableClose = false;
-    sessionStorage.setItem('currentAccount', JSON.stringify({ uuid: 'user-1' }));
     component.rating = 9;
     component.mealType = 'Lunch';
     component.reviewText = '  Great lunch  ';
@@ -30,8 +32,6 @@ describe('ReviewDialog submission', () => {
 
   afterEach(() => {
     http.verify();
-    sessionStorage.removeItem('currentAccount');
-    sessionStorage.removeItem('accessToken');
   });
 
   it('maps form fields, prevents duplicate submissions and closes only after success', () => {
@@ -70,7 +70,7 @@ describe('ReviewDialog submission', () => {
     component.submitReview();
     http.expectNone('http://localhost:8000/reviews/');
     component.rating = 9;
-    sessionStorage.removeItem('currentAccount');
+    TestBed.inject(AuthService).clearSession();
     component.submitReview();
     expect(component.errorMessage()).toContain('Please log in');
     http.expectNone('http://localhost:8000/reviews/');
@@ -117,7 +117,6 @@ describe('ReviewDialog submission', () => {
       rating: 8, note: 'Updated note', meal_type: 'Dinner', updated_at: expect.any(String),
       favorite_dishes: ['Chicken curry', 'Naan'],
     });
-    sessionStorage.setItem('accessToken', 'signed-token');
     request.flush({ uuid: 'review-1' });
     http.expectOne('http://localhost:8000/favorite-dishes/').flush([
       { uuid: '1', name: 'Chicken curry', location_id: 'location-1', location_name: 'Commons', created_at: '' },
@@ -127,7 +126,6 @@ describe('ReviewDialog submission', () => {
   });
 
   it('accepts commas and new lines as favorite dish separators', () => {
-    sessionStorage.setItem('accessToken', 'signed-token');
     component.favoriteDishesText = 'mac and cheese, beef\r\nroasted vegetables';
     component.submitReview();
     const request = http.expectOne('http://localhost:8000/reviews/');
@@ -145,18 +143,21 @@ describe('ReviewDialog submission', () => {
     expect(dialog.close).toHaveBeenCalledWith({ uuid: 'review-1' });
   });
 
-  it('keeps the saved review and explains when sign-in is needed to favorite dishes', () => {
+  it('keeps a saved review when the session expires before favoriting its dishes', () => {
     component.favoriteDishesText = 'Mac and cheese';
     component.submitReview();
     http.expectOne('http://localhost:8000/reviews/').flush({ uuid: 'review-1' });
 
     expect(component.savedReview?.uuid).toBe('review-1');
-    expect(component.errorMessage()).toContain('Sign in to access favorite dishes.');
+    http.expectOne('http://localhost:8000/favorite-dishes/').flush(
+      { detail: 'Invalid or expired session' },
+      { status: 401, statusText: 'Unauthorized' },
+    );
+    expect(component.errorMessage()).toContain('session expired');
     expect(dialog.close).not.toHaveBeenCalled();
   });
 
   it('automatically favorites review dishes at the reviewed location', () => {
-    sessionStorage.setItem('accessToken', 'signed-token');
     component.favoriteDishesText = 'Mac and cheese, beef';
     component.submitReview();
 
@@ -164,7 +165,7 @@ describe('ReviewDialog submission', () => {
     review.flush({ uuid: 'review-1' });
 
     const load = http.expectOne('http://localhost:8000/favorite-dishes/');
-    expect(load.request.headers.has('Authorization')).toBe(true);
+    expect(load.request.headers.has('Authorization')).toBe(false);
     load.flush([{
       uuid: 'dish-1',
       name: 'Mac and cheese',
@@ -262,17 +263,14 @@ describe('ReviewDialog submission', () => {
     vi.restoreAllMocks();
   });
 
-  it('sends the bearer token, uploads once, and reuses the photo id after review save failure', () => {
-    sessionStorage.setItem('accessToken', 'signed-token');
+  it('uploads once and reuses the photo id after review save failure', () => {
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:retry');
     component.selectPhotos({ target: { files: [new File(['image'], 'food.jpg', { type: 'image/jpeg' })] } } as unknown as Event);
     component.submitReview();
     const upload = http.expectOne('http://localhost:8000/photos/');
-    expect(upload.request.headers.get('Authorization')).toBe('Bearer signed-token');
     expect(upload.request.method).toBe('POST');
     upload.flush({ uuid: 'photo-1' });
     const failedSave = http.expectOne('http://localhost:8000/reviews/');
-    expect(failedSave.request.headers.get('Authorization')).toBe('Bearer signed-token');
     expect(failedSave.request.body.photo_ids).toEqual(['photo-1']);
     failedSave.flush({}, { status: 500, statusText: 'Error' });
     expect(component.errorMessage()).toContain('remain pending');
@@ -287,7 +285,6 @@ describe('ReviewDialog submission', () => {
   });
 
   it('retries only photos that failed after earlier uploads succeeded', () => {
-    sessionStorage.setItem('accessToken', 'signed-token');
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:retry');
     component.selectPhotos({ target: { files: [
       new File(['1'], 'one.png', { type: 'image/png' }),
@@ -308,7 +305,6 @@ describe('ReviewDialog submission', () => {
   });
 
   it('preserves existing photo ids without uploading when photo selection is unchanged', () => {
-    sessionStorage.setItem('accessToken', 'signed-token');
     component.data.review = {
       uuid: 'review-1', userId: 'user-1', locationId: 'location-1', rating: 7,
       reviewText: 'Original', mealType: 'Dinner', createdAt: new Date(), updatedAt: new Date(), photoIds: ['existing-photo'],
@@ -325,8 +321,7 @@ describe('ReviewDialog submission', () => {
     update.flush({ uuid: 'review-1' });
   });
 
-  it('sends a token when editing photo references and displays an expired-token message', () => {
-    sessionStorage.setItem('accessToken', 'expired-token');
+  it('displays an expired-session message when editing photo references fails', () => {
     component.data.review = {
       uuid: 'review-1', userId: 'user-1', locationId: 'location-1', rating: 7,
       reviewText: 'Original', mealType: 'Dinner', createdAt: new Date(), updatedAt: new Date(), photoIds: ['existing-photo'],
@@ -337,14 +332,12 @@ describe('ReviewDialog submission', () => {
     editor.submitReview();
     const update = http.expectOne('http://localhost:8000/reviews/review-1');
     expect(update.request.body.photo_ids).toEqual([]);
-    expect(update.request.headers.get('Authorization')).toBe('Bearer expired-token');
     update.flush({}, { status: 401, statusText: 'Unauthorized' });
     expect(editor.errorMessage()).toContain('session has expired');
     expect(dialog.close).not.toHaveBeenCalled();
   });
 
-  it('keeps text-only review submission available without a bearer token', () => {
-    sessionStorage.removeItem('accessToken');
+  it('submits text-only reviews without a JavaScript-managed bearer token', () => {
     component.submitReview();
     const request = http.expectOne('http://localhost:8000/reviews/');
     expect(request.request.headers.has('Authorization')).toBe(false);
@@ -352,11 +345,12 @@ describe('ReviewDialog submission', () => {
     request.flush({ uuid: 'review-text-only' });
   });
 
-  it('requires a bearer token before photo changes but leaves the dialog open', () => {
+  it('requires an authenticated account before creating a photo-bearing review', () => {
+    TestBed.inject(AuthService).clearSession();
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:needs-login');
     component.selectPhotos({ target: { files: [new File(['food'], 'food.webp', { type: 'image/webp' })] } } as unknown as Event);
     component.submitReview();
-    expect(component.errorMessage()).toContain('log in again');
+    expect(component.errorMessage()).toContain('Please log in');
     http.expectNone('http://localhost:8000/photos/');
     http.expectNone('http://localhost:8000/reviews/');
     expect(dialog.close).not.toHaveBeenCalled();

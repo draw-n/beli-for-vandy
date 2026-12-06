@@ -2,8 +2,28 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { LoginComponent } from './login';
+import { AuthService } from '../auth.service';
+
+describe('LoginComponent after account deletion', () => {
+  it('confirms that the account was deleted', () => {
+    TestBed.configureTestingModule({
+      imports: [LoginComponent],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { queryParamMap: convertToParamMap({ reason: 'account-deleted' }) } },
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(LoginComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Account deleted.');
+  });
+});
 
 describe('LoginComponent', () => {
   let component: LoginComponent;
@@ -32,8 +52,7 @@ describe('LoginComponent', () => {
     expect(signupLink.nativeElement.textContent).toContain('Sign up');
   });
 
-  it('stores the bearer token separately while preserving currentAccount shape', () => {
-    sessionStorage.clear();
+  it('restores the account after login without storing a credential in browser storage', () => {
     component.username = 'sara';
     component.password = 'password123';
     component.onSubmit();
@@ -42,16 +61,15 @@ describe('LoginComponent', () => {
     const response = {
       uuid: 'user-1', username: 'sara', first_name: 'Sara', last_name: 'Test', email: 'sara@example.com',
       year_graduation: 2027, type: 'student', home_city: 'Nashville', created_at: '2026-01-01',
-      access_token: 'signed-token', token_type: 'bearer', expires_at: '2026-01-02T00:00:00Z',
     };
     request.flush(response);
-    expect(sessionStorage.getItem('accessToken')).toBe('signed-token');
-    const currentAccount = JSON.parse(sessionStorage.getItem('currentAccount') ?? 'null');
-    expect(currentAccount.uuid).toBe('user-1');
-    expect(currentAccount).not.toHaveProperty('access_token');
-    expect(currentAccount).not.toHaveProperty('token_type');
-    expect(currentAccount).not.toHaveProperty('expires_at');
-    expect(document.cookie).toContain('mockAuth=user-1');
+    const restore = http.expectOne('http://localhost:8000/accounts/me');
+    restore.flush({ ...response, csrf_token: 'session-csrf-token' });
+    expect(sessionStorage.getItem('accessToken')).toBeNull();
+    expect(sessionStorage.getItem('currentAccount')).toBeNull();
+    expect(document.cookie).not.toContain('mockAuth=');
+    expect(TestBed.inject(AuthService).account()?.uuid).toBe('user-1');
+    expect(TestBed.inject(AuthService).csrfTokenForRequest).toBe('session-csrf-token');
   });
 
   it('should display a username input', () => {

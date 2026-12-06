@@ -49,7 +49,10 @@ describe('Register', () => {
     expect(component.createMessage).toBe('Account created for commodore.');
     expect(component.creating).toBe(false);
     expect(component.createRequest.username).toBe('');
-    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/login']);
+    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(
+      ['/login'],
+      { queryParams: { reason: 'account-created' } },
+    );
   });
 
   it('shows an API error when account creation fails', () => {
@@ -64,7 +67,7 @@ describe('Register', () => {
     expect(TestBed.inject(Router).navigate).not.toHaveBeenCalled();
   });
 
-  it('keeps account deletion off the registration page', () => {
+  it('does not show account deletion on the signup page', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('.delete-section')).toBeNull();
