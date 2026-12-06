@@ -164,9 +164,14 @@
         [review]="review"
         [locationName]="hall.name"
         [canEdit]="isOwnReview(review)"
+        [canFollow]="canFollowReviewAuthor(review.userId)"
+        [isFollowing]="isFollowingReviewAuthor(review.userId)"
+        [followPending]="isFollowPending(review.userId)"
+        [followError]="followErrorFor(review.userId)"
         [busy]="deletingId() !== null"
         (deleteRequested)="deleteReview($event)"
         (editRequested)="openReviewDialog($event)"
+        (followRequested)="followReviewAuthor($event)"
         [authorName]="authorNames[review.userId] || ''"
       />
     </div>

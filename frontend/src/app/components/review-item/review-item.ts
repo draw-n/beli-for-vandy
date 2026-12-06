@@ -32,6 +32,10 @@ export class ReviewItem implements OnInit {
   @Input() locationName = '';
   @Input() showLocation = false;
   @Input() canEdit = false;
+  @Input() canFollow = false;
+  @Input() isFollowing = false;
+  @Input() followPending = false;
+  @Input() followError = '';
   @Input() busy = false;
   @Input() moderationView = false;
   @Input() hideHeader = false;
@@ -39,6 +43,7 @@ export class ReviewItem implements OnInit {
   @Input() selectedPhotoIds: readonly string[] = [];
   @Output() deleteRequested = new EventEmitter<Review>();
   @Output() editRequested = new EventEmitter<Review>();
+  @Output() followRequested = new EventEmitter<string>();
   @Output() photoSelectionChanged = new EventEmitter<string>();
   favoriteError = '';
 
