@@ -177,6 +177,7 @@ failure:
 8. Build the Angular application and run the Angular–FastAPI Playwright
    integration test.
 
+
 The parallel `Security gate` runs Semgrep SAST, pip-audit, npm audit, and full-history
 Gitleaks scanning. It fails on scanner errors and High or Critical findings; pip-audit
 fails on any advisory because its CLI does not provide a severity threshold. See
