@@ -1,18 +1,23 @@
 import { ChangeDetectorRef, Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { ActivatedRoute } from '@angular/router';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
 
 import { AccountApi } from '../api/account.api';
+import { AuthService } from '../auth.service';
+import { AuthSessionService } from '../auth-session.service';
 import { PersonalRankingApi } from '../api/personal-ranking.api';
 import { ReviewItem } from '../components/review-item/review-item';
 import { apiBaseUrl } from '../api/api-base-url';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import type { Account, PublicAccount } from '../types/auth';
 import type { Review, ReviewResponse } from '../types/review';
 import type { LocationResponse } from '../types/location';
@@ -23,11 +28,14 @@ import type { RankedEntry } from '../types/personal-ranking';
   standalone: true,
   imports: [
     CommonModule,
+    FormsModule,
     MatIconModule,
     MatButtonModule,
     MatCardModule,
     MatDividerModule,
     MatProgressSpinnerModule,
+    MatFormFieldModule,
+    MatInputModule,
     ReviewItem,
   ],
   templateUrl: './user-profile.html',
@@ -40,8 +48,14 @@ export class Profile {
   friendRankings: RankedEntry[] = [];
   rankingsLoading = false;
   rankingsError = false;
+  deletePassword = '';
+  deleteMessage = '';
+  deleting = false;
 
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
+  private readonly authSession = inject(AuthSessionService);
   private readonly accountApi = inject(AccountApi);
   private readonly personalRankingApi = inject(PersonalRankingApi);
   private readonly http = inject(HttpClient);
@@ -62,6 +76,36 @@ export class Profile {
       this.loadReviews(this.account.uuid);
       this.loadRankings(this.account.uuid);
     }
+  }
+
+  get isOwnProfile(): boolean {
+    return this.auth.isAuthenticated && this.account?.uuid === this.auth.account()?.uuid;
+  }
+
+  deleteAccount(): void {
+    const account = this.auth.account();
+    if (!this.isOwnProfile || !account || !this.deletePassword || this.deleting) {
+      return;
+    }
+
+    this.deleting = true;
+    this.deleteMessage = '';
+    this.accountApi.delete({ email: account.email, password: this.deletePassword }).subscribe({
+      next: () => {
+        this.deletePassword = '';
+        this.deleting = false;
+        this.authSession.accountDeleted();
+        void this.router.navigate(['/login'], { queryParams: { reason: 'account-deleted' } });
+        this.changeDetector.markForCheck();
+      },
+      error: (error: HttpErrorResponse) => {
+        this.deleteMessage = typeof error.error?.detail === 'string'
+          ? error.error.detail
+          : 'Could not delete the account.';
+        this.deleting = false;
+        this.changeDetector.markForCheck();
+      },
+    });
   }
 
   private loadUser(userId: string): void {
@@ -119,27 +163,11 @@ export class Profile {
   }
 
   private loadAccount(): Account | null {
-    if (typeof sessionStorage === 'undefined') {
-      return null;
-    }
-
-    const accountJson = sessionStorage.getItem('currentAccount');
-
-    if (!accountJson) {
-      return null;
-    }
-
-    try {
-      return JSON.parse(accountJson) as Account;
-    } catch {
-      sessionStorage.removeItem('currentAccount');
-      return null;
-    }
+    return this.auth.account();
   }
 
   loadRankings(userId: string): void {
-    const token = sessionStorage.getItem('accessToken');
-    if (!token) {
+    if (!this.auth.isAuthenticated) {
       return;
     }
     this.rankingsLoading = true;

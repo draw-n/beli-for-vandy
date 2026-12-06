@@ -9,6 +9,8 @@ import { MatDialog } from '@angular/material/dialog';
 import { PhotoViewerDialog } from '../photo-viewer-dialog/photo-viewer-dialog';
 import { of } from 'rxjs';
 import { authInterceptor } from '../../auth.interceptor';
+import { AuthService } from '../../auth.service';
+import { authenticate } from '../../testing/auth-test-helpers';
 
 const review: Review = {
   uuid: 'review-1',
@@ -27,14 +29,10 @@ describe('Reusable review item', () => {
     TestBed.configureTestingModule({
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     });
-    sessionStorage.removeItem('currentAccount');
-    sessionStorage.removeItem('accessToken');
   });
 
   afterEach(() => {
     TestBed.inject(HttpTestingController).verify();
-    sessionStorage.removeItem('currentAccount');
-    sessionStorage.removeItem('accessToken');
   });
 
   it('renders without storage or HTTP providers and is read-only by default', () => {
@@ -80,8 +78,7 @@ describe('Reusable review item', () => {
   });
 
   it('suppresses user actions for moderation reviews', () => {
-    sessionStorage.setItem('currentAccount', JSON.stringify({ uuid: 'moderator' }));
-    sessionStorage.setItem('accessToken', 'signed-token');
+    authenticate(TestBed.inject(AuthService), { uuid: 'moderator', role: 'moderator' });
     const fixture = TestBed.createComponent(ReviewItem);
     fixture.componentRef.setInput('review', { ...review, photoIds: ['photo-1'] });
     fixture.componentRef.setInput('moderationView', true);
@@ -126,15 +123,14 @@ describe('Reusable review item', () => {
   });
 
   it('lets a logged-in user heart and unheart a dish from a review', () => {
-    sessionStorage.setItem('currentAccount', JSON.stringify({ uuid: 'user-1' }));
-    sessionStorage.setItem('accessToken', 'signed-token');
+    authenticate(TestBed.inject(AuthService), { uuid: 'user-1' });
     const fixture = TestBed.createComponent(ReviewItem);
     const http = TestBed.inject(HttpTestingController);
     fixture.componentRef.setInput('review', review);
     fixture.detectChanges();
 
     const load = http.expectOne(`${apiBaseUrl}/favorite-dishes/`);
-    expect(load.request.headers.get('Authorization')).toBe('Bearer signed-token');
+    expect(load.request.headers.has('Authorization')).toBe(false);
     load.flush([]);
     fixture.detectChanges();
 
@@ -165,8 +161,7 @@ describe('Reusable review item', () => {
   });
 
   it('shows the server reason when saving a favorite dish fails', () => {
-    sessionStorage.setItem('currentAccount', JSON.stringify({ uuid: 'user-1' }));
-    sessionStorage.setItem('accessToken', 'signed-token');
+    authenticate(TestBed.inject(AuthService), { uuid: 'user-1' });
     const fixture = TestBed.createComponent(ReviewItem);
     const http = TestBed.inject(HttpTestingController);
     fixture.componentRef.setInput('review', review);
@@ -186,8 +181,7 @@ describe('Reusable review item', () => {
   });
 
   it('shows legacy saved dishes as hearted and assigns their hall when selected on a review', () => {
-    sessionStorage.setItem('currentAccount', JSON.stringify({ uuid: 'user-1' }));
-    sessionStorage.setItem('accessToken', 'signed-token');
+    authenticate(TestBed.inject(AuthService), { uuid: 'user-1' });
     const fixture = TestBed.createComponent(ReviewItem);
     const http = TestBed.inject(HttpTestingController);
     fixture.componentRef.setInput('review', review);
@@ -422,14 +416,13 @@ describe('Reusable review item', () => {
   );
 
   it('submits a review report with the authenticated request', () => {
-    sessionStorage.setItem('accessToken', 'signed-token');
-    sessionStorage.setItem('currentAccount', JSON.stringify({ uuid: 'reporter' }));
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(withInterceptors([authInterceptor])),
         provideHttpClientTesting(),
       ],
     });
+    authenticate(TestBed.inject(AuthService), { uuid: 'reporter' });
 
     const fixture = TestBed.createComponent(ReviewItem);
     fixture.componentRef.setInput('review', review);
@@ -447,7 +440,8 @@ describe('Reusable review item', () => {
 
     const request = http.expectOne(`${apiBaseUrl}/reports`);
     expect(request.request.method).toBe('POST');
-    expect(request.request.headers.get('Authorization')).toBe('Bearer signed-token');
+    expect(request.request.headers.has('Authorization')).toBe(false);
+    expect(request.request.headers.get('X-CSRF-Token')).toBe('test-csrf-token');
     expect(request.request.body).toEqual({
       target_type: 'review',
       target_id: 'review-1',
@@ -456,7 +450,5 @@ describe('Reusable review item', () => {
     request.flush({ uuid: 'report-1' });
     expect(fixture.componentInstance.reportMessage).toBe('Report submitted.');
 
-    sessionStorage.removeItem('accessToken');
-    sessionStorage.removeItem('currentAccount');
   });
 });

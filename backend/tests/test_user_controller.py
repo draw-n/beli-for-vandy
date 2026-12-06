@@ -144,16 +144,6 @@ class UserControllerTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(user.username, "commodore")
         self.assertEqual(user.email, "person@example.com")
 
-    async def test_revoke_access_tokens_increments_security_version(self) -> None:
-        user = await self.controller.create_user(self.user_payload())
-
-        self.assertTrue(await self.controller.revoke_access_tokens(user.uuid))
-        self.assertEqual(
-            self.database.users.documents[0]["security_version"],
-            user.security_version + 1,
-        )
-        self.assertFalse(await self.controller.revoke_access_tokens("missing-user"))
-
     async def test_authentication_rejects_invalid_credentials(self) -> None:
         await self.controller.create_user(self.user_payload())
 

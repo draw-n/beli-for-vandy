@@ -13,6 +13,10 @@ class ContentVisibility(str, Enum):
 
 
 class ModerationStatus(str, Enum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    FLAGGED = "flagged"
+    REJECTED = "rejected"
     NEEDS_REVIEW = "needs_review"
     REVIEWED = "reviewed"
 

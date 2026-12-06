@@ -9,6 +9,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { RankingsStore } from './rankings.store';
+import { AuthService } from '../auth.service';
 
 @Component({
   selector: 'app-rankings',
@@ -22,13 +23,14 @@ import { RankingsStore } from './rankings.store';
 export class RankingsPage implements OnInit {
   readonly store = inject(RankingsStore);
   private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
   private readonly cdr = inject(ChangeDetectorRef);
   errorMessage = '';
   editingLocationId: string | null = null;
   editingRating: number | null = null;
 
   ngOnInit(): void {
-    if (!sessionStorage.getItem('currentAccount') || !sessionStorage.getItem('accessToken')) {
+    if (!this.auth.isAuthenticated) {
       void this.router.navigate(['/login']); return;
     }
     this.load();

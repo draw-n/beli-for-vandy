@@ -1,2 +1,5 @@
 <app-navigation></app-navigation>
+@if (auth.sessionCheckFailed()) {
+  <p role="alert">Could not verify your saved session. Please sign in again or retry.</p>
+}
 <router-outlet></router-outlet>

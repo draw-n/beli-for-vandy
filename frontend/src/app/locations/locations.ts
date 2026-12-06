@@ -3,18 +3,21 @@ import { HttpClient } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { apiBaseUrl } from '../api/api-base-url';
 import type { LocationDetails, LocationHours, LocationResponse } from '../types/location';
 import { locationCoverImage } from '../types/location-cover-image';
 
 import { MatCardModule } from '@angular/material/card';
+import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatIconModule } from '@angular/material/icon';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatSelectModule } from '@angular/material/select';
+import { AuthService } from '../auth.service';
+import { AuthSessionService } from '../auth-session.service';
 
 @Component({
   selector: 'app-locations',
@@ -23,6 +26,7 @@ import { MatSelectModule } from '@angular/material/select';
     CommonModule,
     FormsModule,
     RouterLink,
+    MatButtonModule,
     MatCardModule,
     MatFormFieldModule,
     MatInputModule,
@@ -39,6 +43,11 @@ export class Locations {
   selectedTag = '';
   readonly locations = signal<LocationDetails[]>([]);
   private readonly http = inject(HttpClient);
+  private readonly router = inject(Router);
+  readonly auth = inject(AuthService);
+  private readonly authSession = inject(AuthSessionService);
+  logoutMessage = '';
+  loggingOut = false;
 
   constructor() {
     this.http.get<LocationResponse[]>(`${apiBaseUrl}/locations/`).subscribe({
@@ -124,6 +133,21 @@ export class Locations {
     }).format(new Date());
 
     return hall.hours.find((hours) => hours.day === today);
+  }
+
+  logout(): void {
+    if (this.loggingOut) return;
+    this.loggingOut = true;
+    this.logoutMessage = '';
+    this.authSession.logout().subscribe({
+      next: () => {
+        void this.router.navigate(['/login']);
+      },
+      error: () => {
+        this.logoutMessage = 'Could not log out. Your session is still active; please retry.';
+        this.loggingOut = false;
+      },
+    });
   }
 }
 

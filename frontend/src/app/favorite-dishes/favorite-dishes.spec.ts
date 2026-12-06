@@ -5,6 +5,8 @@ import { provideRouter } from '@angular/router';
 
 import { apiBaseUrl } from '../api/api-base-url';
 import { FavoriteDishesPage } from './favorite-dishes';
+import { AuthService } from '../auth.service';
+import { authenticate } from '../testing/auth-test-helpers';
 
 describe('FavoriteDishesPage', () => {
   beforeEach(() => {
@@ -12,14 +14,11 @@ describe('FavoriteDishesPage', () => {
       imports: [FavoriteDishesPage],
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
-    sessionStorage.setItem('currentAccount', JSON.stringify({ uuid: 'user-1' }));
-    sessionStorage.setItem('accessToken', 'signed-token');
+    authenticate(TestBed.inject(AuthService), { uuid: 'user-1' });
   });
 
   afterEach(() => {
     TestBed.inject(HttpTestingController).verify();
-    sessionStorage.removeItem('currentAccount');
-    sessionStorage.removeItem('accessToken');
   });
 
   it('shows saved dishes and removes one from the collection', () => {
@@ -28,7 +27,7 @@ describe('FavoriteDishesPage', () => {
     fixture.detectChanges();
 
     const load = http.expectOne(`${apiBaseUrl}/favorite-dishes/`);
-    expect(load.request.headers.get('Authorization')).toBe('Bearer signed-token');
+    expect(load.request.headers.has('Authorization')).toBe(false);
     load.flush([{
       uuid: 'dish-1', name: 'Tacos', location_id: 'location-1', location_name: 'Commons',
       created_at: '2026-10-18T12:00:00Z',

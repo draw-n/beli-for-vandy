@@ -1,6 +1,7 @@
 import { ReviewApi } from '../api/review.api';
 import { AccountApi } from '../api/account.api';
 import { FollowApi } from '../api/follow.api';
+import { AuthService } from '../auth.service';
 import { apiBaseUrl } from '../api/api-base-url';
 import type { LocationDetails, LocationResponse } from '../types/location';
 import { locationCoverImage } from '../types/location-cover-image';
@@ -52,6 +53,7 @@ export class LocationProfile {
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly accountApi = inject(AccountApi);
   private readonly followApi = inject(FollowApi);
+  private readonly auth = inject(AuthService);
   private currentUserId: string | null = null;
   private followedUserIds = new Set<string>();
   private followsLoaded = false;
@@ -196,14 +198,7 @@ export class LocationProfile {
   }
 
   private readCurrentUserId(): string | null {
-    try {
-      const account = JSON.parse(sessionStorage.getItem('currentAccount') ?? 'null');
-      return typeof account?.uuid === 'string' && account.uuid.length > 0
-        ? account.uuid
-        : null;
-    } catch {
-      return null;
-    }
+    return this.auth.account()?.uuid ?? null;
   }
 
   private loadFollowRelationships(): void {
@@ -271,11 +266,7 @@ export class LocationProfile {
   }
 
   isOwnReview(review: Review): boolean {
-    try {
-      return review.userId === JSON.parse(sessionStorage.getItem('currentAccount') ?? 'null')?.uuid;
-    } catch {
-      return false;
-    }
+    return review.userId === this.auth.account()?.uuid;
   }
 
   deleteReview(review: Review): void {

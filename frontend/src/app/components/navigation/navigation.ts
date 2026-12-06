@@ -3,6 +3,7 @@ import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { AuthService } from '../../auth.service';
+import { AuthSessionService } from '../../auth-session.service';
 
 @Component({
   selector: 'app-navigation',
@@ -13,9 +14,20 @@ import { AuthService } from '../../auth.service';
 export class Navigation {
   readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly authSession = inject(AuthSessionService);
+  loggingOut = false;
+  logoutMessage = '';
 
   logout(): void {
-    this.auth.clearSession();
-    void this.router.navigate(['/login']);
+    if (this.loggingOut) return;
+    this.loggingOut = true;
+    this.logoutMessage = '';
+    this.authSession.logout().subscribe({
+      next: () => void this.router.navigate(['/login']),
+      error: () => {
+        this.logoutMessage = 'Could not log out. Your session is still active; please retry.';
+        this.loggingOut = false;
+      },
+    });
   }
 }

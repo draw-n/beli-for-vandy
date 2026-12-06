@@ -14,3 +14,7 @@ services:
       context: ./backend
     expose:
       - "8000"
+    environment:
+      APP_ENVIRONMENT: development
+      SESSION_COOKIE_SECURE: "false"
+      CORS_ORIGINS: '["http://localhost","http://127.0.0.1"]'

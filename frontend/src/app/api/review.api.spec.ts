@@ -19,16 +19,13 @@ describe('ReviewApi HTTP contract', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     api = TestBed.inject(ReviewApi);
     http = TestBed.inject(HttpTestingController);
-    sessionStorage.removeItem('accessToken');
   });
 
   afterEach(() => {
     http.verify();
-    sessionStorage.removeItem('accessToken');
   });
 
   it('creates a text-only review without attaching an authorization header', () => {
-    sessionStorage.setItem('accessToken', 'stored-but-unneeded-token');
     const response = { ...reviewRequest, uuid: 'review-1' };
     let received: unknown = undefined;
     api.create(reviewRequest).subscribe((result) => received = result);
@@ -41,15 +38,14 @@ describe('ReviewApi HTTP contract', () => {
     expect(received).toEqual(response);
   });
 
-  it('sends a bearer token when creating a review with photos', () => {
-    sessionStorage.setItem('accessToken', 'signed-token');
+  it('creates a photo-bearing review without a bearer token', () => {
     const body = { ...reviewRequest, photo_ids: ['photo-1'] };
     api.create(body).subscribe();
 
     const request = http.expectOne(`${apiBaseUrl}/reviews/`);
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toEqual(body);
-    expect(request.request.headers.get('Authorization')).toBe('Bearer signed-token');
+    expect(request.request.headers.has('Authorization')).toBe(false);
     request.flush({ ...body, uuid: 'review-1' });
   });
 
@@ -69,8 +65,7 @@ describe('ReviewApi HTTP contract', () => {
     request.flush({ uuid: 'review/1' });
   });
 
-  it.each([[], null])('sends bearer auth when photo_ids is explicitly %s', (photoIds) => {
-    sessionStorage.setItem('accessToken', 'signed-token');
+  it.each([[], null])('updates photo references without bearer auth when photo_ids is %s', (photoIds) => {
     const body = {
       rating: 9, note: '', meal_type: 'Lunch', updated_at: '2026-10-18T13:00:00Z',
       favorite_dishes: [],
@@ -81,12 +76,11 @@ describe('ReviewApi HTTP contract', () => {
     const request = http.expectOne(`${apiBaseUrl}/reviews/review-1`);
     expect(request.request.method).toBe('PUT');
     expect(request.request.body).toEqual(body);
-    expect(request.request.headers.get('Authorization')).toBe('Bearer signed-token');
+    expect(request.request.headers.has('Authorization')).toBe(false);
     request.flush({ uuid: 'review-1' });
   });
 
   it('deletes a review without attaching a bearer token', () => {
-    sessionStorage.setItem('accessToken', 'stored-but-unneeded-token');
     api.delete('review/1').subscribe();
 
     const request = http.expectOne(`${apiBaseUrl}/reviews/review%2F1`);
@@ -123,12 +117,13 @@ describe('ReviewApi HTTP contract', () => {
 
   it('uploads multipart photo data with bearer authentication', () => {
     sessionStorage.setItem('accessToken', 'signed-token');
+  it('uploads multipart photo data without a bearer token', () => {
     const file = new File(['food image'], 'food.png', { type: 'image/png' });
     api.uploadPhoto(file).subscribe();
 
     const request = http.expectOne(`${apiBaseUrl}/photos/`);
     expect(request.request.method).toBe('POST');
-    expect(request.request.headers.get('Authorization')).toBe('Bearer signed-token');
+    expect(request.request.headers.has('Authorization')).toBe(false);
     expect(request.request.headers.has('Content-Type')).toBe(false);
     expect(request.request.body instanceof FormData).toBe(true);
     expect(request.request.body.get('file')).toBe(file);

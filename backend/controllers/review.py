@@ -130,7 +130,7 @@ async def create_review(
     photo_ids = review_data.get("photo_ids")
     if photo_ids:
         if current_user_id is None:
-            raise HTTPException(status_code=401, detail="Bearer authentication is required to attach photos.")
+            raise HTTPException(status_code=401, detail="Session authentication is required to attach photos.")
         photo_ids = _validate_photo_id_list(photo_ids)
         claimed = await _claim_photo_ids(photo_ids, bucket)
         try:
@@ -321,7 +321,7 @@ async def update_review(
     update_data["moderation_status"] = "needs_review"
     if "photo_ids" in update_data:
         if current_user_id is None:
-            raise HTTPException(status_code=401, detail="Bearer authentication is required to modify review photos.")
+            raise HTTPException(status_code=401, detail="Session authentication is required to modify review photos.")
         if existing_review.get("user_id") != current_user_id:
             raise HTTPException(status_code=403, detail="You can only modify photos on your own reviews.")
         requested_photo_ids = update_data["photo_ids"]
