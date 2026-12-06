@@ -13,6 +13,8 @@
 **Who has access:** Vercel project is owned by the `draw-n` GitHub organization; Atlas cluster is managed by the project owner. All team members should have read access to GitHub Actions logs.
 
 **Health endpoint:** `GET /api/health` returns JSON with `status`, `version`, `commit_sha`, and `database` fields. `status: "ok"` means the API and database are both reachable.
+It does not check the frontend container; also open the deployed frontend after a
+deployment and confirm the page loads.
 
 ---
 
@@ -101,6 +103,12 @@ If the bad deployment corrupted database documents, restore from an Atlas point-
 
 ### Cold start / first request slow
 Vercel container services sleep after inactivity on free-tier plans. The first request after a cold start may take 5–15 s. The health-poll loops in both deploy workflows allow for this.
+
+### Frontend unavailable while the API is healthy
+Check Vercel logs for the `frontend` service. An Nginx error about an unresolved
+`backend` hostname means the local Compose proxy configuration was deployed
+instead of the static frontend configuration. Vercel routes `/api/*` using
+`vercel.json`; the frontend container must not depend on Compose DNS.
 
 ### MongoDB Atlas M0 free-tier limits
 The free cluster caps connections and storage. If the backend logs `MongoNetworkError` or `ServerSelectionTimeoutError`, check Atlas metrics for connection pool exhaustion or disk usage. No automatic scaling is available on M0; free up space or upgrade the cluster tier.
