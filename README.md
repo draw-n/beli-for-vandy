@@ -170,10 +170,12 @@ failure:
 2. Lint Python with Ruff and Angular/TypeScript with ESLint.
 3. Type-check the frontend with `tsc --noEmit`.
 4. Run backend and frontend unit tests as separately named steps.
-5. Run FastAPI route/database integration tests with `mongomock-motor`.
+5. Run FastAPI route/database integration tests with `mongomock-motor`, including
+   personal rankings.
 6. Run the review API integration test against a disposable MongoDB service container.
 7. Generate coverage reports, enforcing 70% backend coverage and the configured frontend thresholds.
-8. Build the production Angular application.
+8. Build the Angular application and run the Angular–FastAPI Playwright
+   integration test.
 
 The parallel `Security gate` runs Semgrep SAST, pip-audit, npm audit, and full-history
 Gitleaks scanning. It fails on scanner errors and High or Critical findings; pip-audit
@@ -184,7 +186,7 @@ commands, the measured coverage gaps, and required status-check setup.
 The backend test layers are currently divided as follows:
 
 - Unit: user models, controller behavior, and account route behavior with a fake controller.
-- Integration: review, location, and follow HTTP routes backed by asynchronous fake MongoDB,
+- Integration: review, location, follow, and personal rankings HTTP routes backed by asynchronous fake MongoDB,
   plus a review creation test that traverses the real FastAPI route and controller and then
   verifies the stored document in a disposable MongoDB database.
 
@@ -205,13 +207,20 @@ cd frontend && npm run test:unit && cd ..
 backend/.venv/bin/python -m pytest \
   backend/tests/test_reviews.py \
   backend/tests/test_locations.py \
-  backend/tests/test_follows.py
+  backend/tests/test_follows.py \
+  backend/tests/test_personal_rankings.py
 REAL_MONGODB_URI=mongodb://localhost:27017/beli_integration_test \
   backend/.venv/bin/python -m pytest backend/tests/test_review_real_database.py
 backend/.venv/bin/python -m pytest --cov=backend --cov-config=.coveragerc \
   --cov-report=term-missing --cov-fail-under=70
 cd frontend && npm run test:coverage && npm run build
 ```
+
+For the browser integration test, install Playwright Chromium with
+`npx playwright install --with-deps chromium` in `frontend`, then run
+`npm run test:integration`. It builds and starts the frontend and a FastAPI test
+server. CI builds with `API_BASE_URL=http://127.0.0.1:18000` and sets
+`PLAYWRIGHT_REUSE_BUILD=1` for the integration test.
 
 ### Administrator bootstrap
 
@@ -234,12 +243,14 @@ applies to repository administrators, and has no bypass actors. Beginning Octobe
 ## Environments and releases
 
 - **Production:** https://beli-for-vandy-sigma.vercel.app (verify before grading).
-- **Staging:** not yet provisioned; set the URL after following the
-  [operations runbook](docs/ops/RUNBOOK.md).
+- **Staging:** the configured hostname is `STAGING_DOMAIN`; see the
+  [operations runbook](docs/ops/RUNBOOK.md). The staging deployment and smoke
+  tests succeeded on `main` on December 6, 2026; check the latest run before
+  releasing.
 - **Grader accounts:** the team must create dedicated production accounts and
   share credentials privately with graders. Do not commit credentials.
 
-Every merge to `main` triggers a Preview deployment and staging smoke tests. After
+Every push to `main` triggers a Preview deployment and staging smoke tests. After
 the feature freeze on Sunday, December 6, 2026, merge only bug fixes, tests, and
 documentation through the existing review and CI rules. Teammates enforce this
 policy during review; it is not automatically classified by CI.
@@ -251,6 +262,8 @@ for that same commit and a `production` environment approval before deployment
 and GitHub Release publication. The release notes come from the matching
 version section in [CHANGELOG.md](CHANGELOG.md). The target is RC1 on December 6
 and Production v1.0.0 on December 8; neither is deployed merely by this document.
+See the [release procedure](docs/ops/RUNBOOK.md#staging-and-release-procedure)
+for exact checks, tagging, approval, and rollback.
 
 ## User guide
 
