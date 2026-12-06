@@ -1,0 +1,10 @@
+**/.env*
+.angular/
+.git/
+coverage/
+dist/
+e2e/
+node_modules/
+out-tsc/
+tmp/
+*.tsbuildinfo
