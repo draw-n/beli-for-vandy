@@ -55,9 +55,31 @@ async function setup(page: Page, authenticated = false): Promise<void> {
 }
 
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
-  const documentWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  const { documentWidth, overflowingElements } = await page.evaluate(() => {
+    const viewportWidth = document.documentElement.clientWidth;
+    const overflowingElements = Array.from(document.querySelectorAll('*'))
+      .map((element) => {
+        const bounds = element.getBoundingClientRect();
+        return {
+          element: `${element.tagName.toLowerCase()}${typeof element.className === 'string' && element.className
+            ? `.${element.className.trim().replace(/\s+/g, '.')}`
+            : ''}`,
+          right: Math.round(bounds.right * 100) / 100,
+        };
+      })
+      .filter(({ right }) => right > viewportWidth + 1)
+      .sort((left, right) => right.right - left.right)
+      .slice(0, 5);
+    return {
+      documentWidth: document.documentElement.scrollWidth,
+      overflowingElements,
+    };
+  });
   // scrollWidth is integer-valued and can round fractional layout overflow up by one pixel.
-  expect(documentWidth).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+  expect(
+    documentWidth,
+    `Horizontal overflow at ${page.url()}: ${JSON.stringify(overflowingElements)}`,
+  ).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
 }
 
 async function expectSharedPageTypography(page: Page, path: string, width: number): Promise<void> {
