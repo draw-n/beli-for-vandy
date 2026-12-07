@@ -67,6 +67,39 @@ describe('Navigation', () => {
     expect(auth.account()).toBeNull();
     expect(navigate).toHaveBeenCalledWith(['/login']);
     expect(fixture.nativeElement.querySelector('nav')).toBeNull();
+
+    signIn('admin');
+    fixture.detectChanges();
+    const logout = fixture.nativeElement.querySelector('button.logout') as HTMLButtonElement;
+    expect(logout.disabled).toBe(false);
+    expect(logout.textContent).toContain('Logout');
+  });
+
+  it('shows pending only during an explicit logout request and resets it on failure', () => {
+    signIn('user');
+    const fixture = TestBed.createComponent(Navigation);
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    const logout = fixture.nativeElement.querySelector('button.logout') as HTMLButtonElement;
+
+    expect(logout.textContent).toContain('Logout');
+    http.expectNone(`${apiBaseUrl}/accounts/logout`);
+
+    logout.click();
+    fixture.detectChanges();
+    expect(logout.disabled).toBe(true);
+    expect(logout.textContent).toContain('Logging out');
+
+    http.expectOne(`${apiBaseUrl}/accounts/logout`).flush(
+      { detail: 'Could not log out' },
+      { status: 500, statusText: 'Server Error' },
+    );
+    fixture.componentRef.changeDetectorRef.detectChanges();
+
+    expect(fixture.componentInstance.loggingOut).toBe(false);
+    expect(logout.disabled).toBe(false);
+    expect(logout.textContent).toContain('Logout');
+    expect(fixture.nativeElement.textContent).toContain('Could not log out.');
   });
 
   it('does not show navigation to guests', () => {

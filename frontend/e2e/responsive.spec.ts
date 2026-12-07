@@ -15,6 +15,20 @@ const review = {
   updated_at: '2026-01-01T00:00:00Z', photo_ids: [], favorite_dishes: ['Pasta'],
 };
 
+test('guest login and registration links navigate without a page reload', async ({ page }) => {
+  await page.goto('/login');
+  await page.evaluate(() => { document.documentElement.dataset.navigationProof = 'same-document'; });
+  await page.getByRole('link', { name: 'Sign up' }).click();
+  await expect(page).toHaveURL(/\/register$/);
+  await expect(page.locator('html')).toHaveAttribute('data-navigation-proof', 'same-document');
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Log in' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.locator('html')).toHaveAttribute('data-navigation-proof', 'same-document');
+  await expect(page.getByRole('heading', { name: 'Beli for Vandy' })).toBeVisible();
+});
+
 async function setup(page: Page, authenticated = false): Promise<void> {
   await page.route('http://127.0.0.1:18000/**', async (route) => {
     const path = new URL(route.request().url()).pathname;

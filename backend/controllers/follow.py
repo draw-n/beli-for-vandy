@@ -13,8 +13,21 @@ async def create_follow(follow: FollowCreate, current_user: StoredUser):
     follow_data = follow.model_dump()
     follow_data["from_user_id"] = current_user.uuid
     follow_data["uuid"] = str(uuid4())
+    reciprocal = await database.follows_collection.find_one({
+        "from_user_id": follow_data["to_user_id"],
+        "to_user_id": current_user.uuid,
+    })
+    follow_data["is_mutual"] = reciprocal is not None
 
     await database.follows_collection.insert_one(follow_data)
+    if reciprocal is not None:
+        await database.follows_collection.update_many(
+            {
+                "from_user_id": follow_data["to_user_id"],
+                "to_user_id": current_user.uuid,
+            },
+            {"$set": {"is_mutual": True}},
+        )
 
     return follow_data
 
@@ -66,6 +79,14 @@ async def update_follow(
             detail="No fields provided for update"
         )
 
+    target_user_id = update_data.get("to_user_id", existing["to_user_id"])
+    reciprocal = await database.follows_collection.find_one({
+        "from_user_id": target_user_id,
+        "to_user_id": current_user.uuid,
+    })
+    if "is_mutual" in update_data or "to_user_id" in update_data:
+        update_data["is_mutual"] = reciprocal is not None
+
     result = await database.follows_collection.update_one(
         {"uuid": follow_id},
         {"$set": update_data}
@@ -75,6 +96,23 @@ async def update_follow(
         raise HTTPException(
             status_code=404,
             detail="Follow not found"
+        )
+
+    if target_user_id != existing["to_user_id"]:
+        await database.follows_collection.update_many(
+            {
+                "from_user_id": existing["to_user_id"],
+                "to_user_id": current_user.uuid,
+            },
+            {"$set": {"is_mutual": False}},
+        )
+    if reciprocal is not None:
+        await database.follows_collection.update_many(
+            {
+                "from_user_id": target_user_id,
+                "to_user_id": current_user.uuid,
+            },
+            {"$set": {"is_mutual": True}},
         )
 
     return await get_follow(follow_id)
@@ -95,6 +133,14 @@ async def delete_follow(follow_id: str, current_user: StoredUser):
             status_code=404,
             detail="Follow not found"
         )
+
+    await database.follows_collection.update_many(
+        {
+            "from_user_id": existing["to_user_id"],
+            "to_user_id": current_user.uuid,
+        },
+        {"$set": {"is_mutual": False}},
+    )
 
     return {
         "message": "Follow deleted successfully"

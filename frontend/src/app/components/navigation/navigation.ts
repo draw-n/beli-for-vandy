@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { finalize } from 'rxjs';
 import { AuthService } from '../../auth.service';
 import { AuthSessionService } from '../../auth-session.service';
 
@@ -22,11 +23,12 @@ export class Navigation {
     if (this.loggingOut) return;
     this.loggingOut = true;
     this.logoutMessage = '';
-    this.authSession.logout().subscribe({
+    this.authSession.logout().pipe(
+      finalize(() => this.loggingOut = false),
+    ).subscribe({
       next: () => void this.router.navigate(['/login']),
       error: () => {
         this.logoutMessage = 'Could not log out. Your session is still active; please retry.';
-        this.loggingOut = false;
       },
     });
   }

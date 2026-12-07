@@ -465,16 +465,7 @@ describe('FriendsComponent', () => {
       created_at: '2026-10-05T12:00:00Z',
     });
 
-    const put = httpMock.expectOne('http://localhost:8000/follows/follow-incoming');
-    expect(put.request.method).toBe('PUT');
-    expect(put.request.body).toEqual({ is_mutual: true });
-    put.flush({
-      uuid: 'follow-incoming',
-      from_user_id: ava.uuid,
-      to_user_id: currentAccount.uuid,
-      is_mutual: true,
-      created_at: '2026-09-20T12:00:00Z',
-    });
+    httpMock.expectNone('http://localhost:8000/follows/follow-incoming');
 
     const updated = component.socialUsers.find((u) => u.account.uuid === ava.uuid);
     expect(updated?.status).toBe('mutual');
@@ -554,16 +545,7 @@ describe('FriendsComponent', () => {
     expect(del.request.method).toBe('DELETE');
     del.flush({ message: 'Follow deleted successfully' });
 
-    const put = httpMock.expectOne('http://localhost:8000/follows/follow-incoming');
-    expect(put.request.method).toBe('PUT');
-    expect(put.request.body).toEqual({ is_mutual: false });
-    put.flush({
-      uuid: 'follow-incoming',
-      from_user_id: ava.uuid,
-      to_user_id: currentAccount.uuid,
-      is_mutual: false,
-      created_at: '2026-09-20T12:00:00Z',
-    });
+    httpMock.expectNone('http://localhost:8000/follows/follow-incoming');
 
     const updated = component.socialUsers.find((u) => u.account.uuid === ava.uuid);
     expect(updated?.status).toBe('follows-you');

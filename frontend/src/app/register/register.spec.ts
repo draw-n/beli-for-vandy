@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import { By } from '@angular/platform-browser';
 
 import { Register } from './register';
 
@@ -27,6 +28,14 @@ describe('Register', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('uses client-side routing to return to login', () => {
+    fixture.detectChanges();
+    const loginLink = fixture.debugElement.query(By.css('a[routerLink="/login"]'));
+
+    expect(loginLink).toBeTruthy();
+    expect(loginLink.nativeElement.textContent).toContain('Log in');
   });
 
   it('creates an account and clears the form', () => {

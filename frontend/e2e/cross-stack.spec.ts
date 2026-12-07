@@ -71,7 +71,7 @@ async function login(page: Page, user: TestAccount): Promise<{ uuid: string; csr
   return { uuid: loginPayload.uuid, csrfToken: authenticatedAccount.csrf_token };
 }
 
-test('Angular completes real account, location, review, friends, and photo HTTP flows against FastAPI', async ({ page, request }) => {
+test('Angular completes real account, location, review, friends, and photo HTTP flows against FastAPI', async ({ page, request, playwright }) => {
   test.setTimeout(90_000);
   const first = account('first');
   const second = account('second');
@@ -109,23 +109,57 @@ test('Angular completes real account, location, review, friends, and photo HTTP 
 
   expect(secondRegistration.status()).toBe(201);
 
+  // Have the second synthetic account follow the signed-in user first.
+  const secondAccountRequest = await playwright.request.newContext();
+  const secondLogin = await secondAccountRequest.post('http://127.0.0.1:18000/accounts/login', {
+    headers: {
+      Origin: 'http://127.0.0.1:14200',
+      'X-Login-CSRF': 'login',
+    },
+    data: { username: second.username, password: second.password },
+  });
+  expect(secondLogin.ok()).toBeTruthy();
+  const secondLoginPayload = await secondLogin.json();
+  const secondCookie = secondLogin.headers()['set-cookie'].split(';', 1)[0];
+  const secondSession = await secondAccountRequest.get('http://127.0.0.1:18000/accounts/me', {
+    headers: { Cookie: secondCookie },
+  });
+  const secondCsrfToken = (await secondSession.json()).csrf_token;
+  const incomingFollow = await secondAccountRequest.post('http://127.0.0.1:18000/follows/', {
+    headers: {
+      Cookie: secondCookie,
+      Origin: 'http://127.0.0.1:14200',
+      'X-CSRF-Token': secondCsrfToken,
+    },
+    data: {
+      from_user_id: secondLoginPayload.uuid,
+      to_user_id: firstLogin.uuid,
+      is_mutual: false,
+      created_at: new Date().toISOString(),
+    },
+  });
+  expect(incomingFollow.ok()).toBeTruthy();
+  await secondAccountRequest.dispose();
+
   // Angular Discover search and Follow/Unfollow mutations use the real API.
   await page.getByRole('link', { name: 'Friends', exact: true }).click();
   await page.getByLabel('Search people').fill(second.firstName);
   await expect(page.getByText(`${second.firstName} ${second.lastName}`)).toBeVisible();
-  await page.getByRole('button', { name: 'Follow', exact: true }).click();
+  await page.getByRole('button', { name: 'Follow back', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'No people found' })).toBeVisible();
   const follows = await request.get('http://127.0.0.1:18000/follows/');
   const relationships = await follows.json();
-  expect(relationships).toHaveLength(1);
-  expect(relationships[0].from_user_id).toBe(firstLogin.uuid);
+  expect(relationships).toHaveLength(2);
+  expect(relationships.every((relationship: { is_mutual: boolean }) => relationship.is_mutual)).toBe(true);
   await page.getByRole('button', { name: /Friends/ }).click();
   await expect(page.getByRole('button', { name: 'Following', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Following', exact: true }).click();
   await page.getByRole('button', { name: 'Discover', exact: true }).click();
   await page.getByLabel('Search people').fill(second.firstName);
-  await expect(page.getByRole('button', { name: 'Follow', exact: true })).toBeVisible();
-  expect((await (await request.get('http://127.0.0.1:18000/follows/')).json())).toHaveLength(0);
+  await expect(page.getByRole('button', { name: 'Follow back', exact: true })).toBeVisible();
+  const afterUnfollow = await (await request.get('http://127.0.0.1:18000/follows/')).json();
+  expect(afterUnfollow).toHaveLength(1);
+  expect(afterUnfollow[0].is_mutual).toBe(false);
   await page.getByRole('link', { name: 'Dining', exact: true }).click();
 
   // The list and detail route both request location data from the test API.
