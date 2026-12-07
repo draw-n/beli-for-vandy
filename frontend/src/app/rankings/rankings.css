@@ -3,6 +3,7 @@
 .inline-editor { display: flex; align-items: center; gap: 8px; }
 .rating-input { width: 120px; }
 .ranking-info { min-width: 0; overflow-wrap: anywhere; }
+.loading-state { display: flex; justify-content: center; padding: 72px 0; }
 @media (max-width: 575.98px) {
   .rankings-list mat-card-content { display: flex; align-items: flex-start; flex-direction: column; gap: 12px; }
   .ranking-info { width: 100%; }
