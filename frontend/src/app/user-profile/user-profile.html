@@ -96,30 +96,6 @@
       </ng-template>
     </section>
 
-    <section class="delete-section" *ngIf="isOwnProfile">
-      <h2>Delete account</h2>
-      <p>This permanently deletes your account after your password is verified.</p>
-
-      <form #deleteForm="ngForm" (ngSubmit)="deleteAccount()">
-        <mat-form-field appearance="outline">
-          <mat-label>Password</mat-label>
-          <input
-            matInput
-            name="deletePassword"
-            type="password"
-            [(ngModel)]="deletePassword"
-            autocomplete="current-password"
-            required
-          />
-          <mat-icon matSuffix>lock</mat-icon>
-        </mat-form-field>
-        <button mat-stroked-button type="submit" [disabled]="deleteForm.invalid || deleting">
-          {{ deleting ? 'Deleting…' : 'Delete account' }}
-        </button>
-        <p *ngIf="deleteMessage" role="alert">{{ deleteMessage }}</p>
-      </form>
-    </section>
-
     <ng-template #noAccount>
       <div class="empty-state">
         <mat-icon>account_circle</mat-icon>
