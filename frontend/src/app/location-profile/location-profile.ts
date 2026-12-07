@@ -274,30 +274,18 @@ export class LocationProfile {
       is_mutual: Boolean(incomingFollow),
       created_at: new Date().toISOString(),
     }).subscribe({
-      next: () => {
+      next: (createdFollow) => {
         this.followedUserIds.add(userId);
         this.updateFriendRating();
 
-        if (!incomingFollow) {
-          this.pendingFollowUserIds.delete(userId);
-          this.changeDetector.markForCheck();
-          return;
+        if (incomingFollow) {
+          this.incomingFollows.set(userId, {
+            ...incomingFollow,
+            is_mutual: createdFollow.is_mutual,
+          });
         }
-
-        this.followApi.update(incomingFollow.uuid, { is_mutual: true }).subscribe({
-          next: (updatedFollow) => {
-            this.incomingFollows.set(userId, updatedFollow);
-            this.pendingFollowUserIds.delete(userId);
-            this.changeDetector.markForCheck();
-          },
-          error: () => {
-            this.pendingFollowUserIds.delete(userId);
-            this.followActionErrorUserId = userId;
-            this.followActionError = 'You are following this person, but the mutual status could not be updated.';
-            this.changeDetector.markForCheck();
-          },
-        });
-
+        this.pendingFollowUserIds.delete(userId);
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.pendingFollowUserIds.delete(userId);

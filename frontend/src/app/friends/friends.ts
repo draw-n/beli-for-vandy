@@ -366,19 +366,11 @@ export class FriendsComponent implements OnInit {
            * relationship to mutual.
            */
           if (socialUser.incomingFollow) {
-            this.setIncomingMutual(socialUser.incomingFollow, true, targetId);
+            this.updateIncomingMutual(socialUser.incomingFollow, createdFollow.is_mutual);
           }
 
-          /*
-           * They didn't follow us.
-           *
-           * We're simply Following.
-           */
-          else {
-            this.pendingUserIds.delete(targetId);
-
-            this.buildSocialUsers();
-          }
+          this.pendingUserIds.delete(targetId);
+          this.buildSocialUsers();
         },
 
         error: (error) => {
@@ -434,18 +426,11 @@ export class FriendsComponent implements OnInit {
          * longer mutual.
          */
         if (socialUser.incomingFollow) {
-          this.setIncomingMutual(socialUser.incomingFollow, false, targetId);
+          this.updateIncomingMutual(socialUser.incomingFollow, false);
         }
 
-        /*
-         * Otherwise neither user
-         * follows the other.
-         */
-        else {
-          this.pendingUserIds.delete(targetId);
-
-          this.buildSocialUsers();
-        }
+        this.pendingUserIds.delete(targetId);
+        this.buildSocialUsers();
       },
 
       error: (error) => {
@@ -460,54 +445,10 @@ export class FriendsComponent implements OnInit {
     });
   }
 
-  /*
-   * Update the other user's existing
-   * Follow record when a relationship
-   * becomes mutual or stops being mutual.
-   */
-  private setIncomingMutual(
-    incomingFollow: FollowResponse,
-    isMutual: boolean,
-    targetId: string,
-  ): void {
-    this.followApi
-      .update(incomingFollow.uuid, {
-        is_mutual: isMutual,
-      })
-      .subscribe({
-        next: (updatedFollow) => {
-          /*
-           * Replace the old version
-           * of the relationship with
-           * the updated one.
-           */
-          this.follows = this.follows.map((follow) =>
-            follow.uuid === updatedFollow.uuid ? updatedFollow : follow,
-          );
-
-          this.pendingUserIds.delete(targetId);
-
-          /*
-           * Recalculate all social
-           * statuses.
-           */
-          this.buildSocialUsers();
-        },
-
-        error: (error) => {
-          console.error('Could not update mutual relationship:', error);
-
-          this.pendingUserIds.delete(targetId);
-
-          /*
-           * One database operation may
-           * have succeeded while the
-           * second failed, so reload
-           * the true state from the API.
-           */
-          this.loadData();
-        },
-      });
+  private updateIncomingMutual(incomingFollow: FollowResponse, isMutual: boolean): void {
+    this.follows = this.follows.map((follow) =>
+      follow.uuid === incomingFollow.uuid ? { ...follow, is_mutual: isMutual } : follow,
+    );
   }
 
   /*
