@@ -1,188 +1,196 @@
 # Sprint 5 rollback drill plan
 
-**Status:** Preparation only. No bad deployment or rollback has been performed.
-This plan must not be executed until the Vercel owner has authorized a dedicated
-drill project and isolated database.
+**Status:** Preparation only. The controlled health fault is implemented and
+tested on the local-only `sara/rollback-drill-failure` branch. It has not been
+pushed or deployed. Do not deploy or reassign the staging alias until the team
+approves and the Vercel owner authorizes the drill.
 
-## Known-good evidence
+## Known-good staging baseline
 
-The latest `origin/main` inspected for this plan is commit
-[`3bd53a5094d615e7f5e95f642873b9329bfe5918`](https://github.com/draw-n/beli-for-vandy/commit/3bd53a5094d615e7f5e95f642873b9329bfe5918),
-merged by [PR #136](https://github.com/draw-n/beli-for-vandy/pull/136). Its
-staging deployment is the latest known-good baseline verified by the repository
-pipeline:
+The latest verified staging build inspected for this plan is
+[`9b6f962a0f0ea1fc682c61adb5f46cd660a82bab`](https://github.com/draw-n/beli-for-vandy/commit/9b6f962a0f0ea1fc682c61adb5f46cd660a82bab),
+merged by [PR #137](https://github.com/draw-n/beli-for-vandy/pull/137). Its
+successful pipeline evidence is:
 
-- [Deploy to staging workflow run](https://github.com/draw-n/beli-for-vandy/actions/runs/47884286764)
-- [Deploy and initial health/database check](https://github.com/draw-n/beli-for-vandy/actions/runs/47884286764/job/146857045633)
-- [Staging smoke tests](https://github.com/draw-n/beli-for-vandy/actions/runs/47884286764/job/146858021427): all five tests passed, including health, API reachability, login, rejected bad credentials, and review journey.
-- [Health check after smoke tests](https://github.com/draw-n/beli-for-vandy/actions/runs/47884286764/job/146858198795)
+- [Deploy to staging workflow](https://github.com/draw-n/beli-for-vandy/actions/runs/47956509808)
+- [Preview deployment and initial health/database check](https://github.com/draw-n/beli-for-vandy/actions/runs/47956509808/job/147107730930)
+- [Staging smoke tests](https://github.com/draw-n/beli-for-vandy/actions/runs/47956509808/job/147108148966): all five tests passed (health, API reachability, login, bad-credential rejection, and review journey).
+- [Health verification after smoke tests](https://github.com/draw-n/beli-for-vandy/actions/runs/47956509808/job/147108270988)
 
-The Vercel deployment URL recorded in the staging log is
-`https://beli-for-vandy-ackosxfqw-helen-wus-projects.vercel.app`; the workflow
-assigned the staging alias `https://beli-for-vandy-staging.vercel.app`. The
-workflow log does not provide a Vercel deployment ID. The staging deployment
-was built by Vercel from source. The separate [Docker image workflow](https://github.com/draw-n/beli-for-vandy/actions/runs/47884286308)
-published images for the same commit, but those images are not evidence of the
-artifact serving staging.
+The successful health output identifies the full commit SHA and a reachable
+database. The deployment URL recorded in the log is
+`https://beli-for-vandy-9qkzvkb78-helen-wus-projects.vercel.app`; the staging
+alias is `https://beli-for-vandy-staging.vercel.app`. The log does not expose a
+Vercel deployment ID. Docker Images is a separate workflow; staging is deployed
+by Vercel from source, so a published Docker image is not evidence of the
+artifact serving that URL.
 
-This establishes a verified staging baseline, not a verified Production
-release. A read-only Production health request during the audit returned
-`status: ok` and `database: reachable` for older commit
-`3e7ab390e1197907746e05e9ba75b964d3003d46`; no successful production promotion
-run or GitHub Release was found. No rollback drill evidence was found in the
-repository or GitHub Actions history. Vercel project history still needs an
-owner-authorized review.
+The staging workflow deploys a Vercel **Preview** deployment and assigns the
+staging custom alias. Production uses a separate production deployment and
+domain. The workflow's `vercel alias set <deployment-url> <staging-domain>`
+pattern changes the alias assigned to that custom domain only. The staging
+alias can therefore be restored independently of the Production domain; the
+Vercel owner must confirm the domain mapping and authorization in the project
+dashboard before the drill. Production must not be listed in or affected by the
+alias operation.
 
-## Isolation and controlled failure
+Vercel Instant Rollback is for deployments previously aliased to a Production
+domain. Most Preview deployments are not eligible. This staging drill should
+restore the known-good Preview deployment by reassigning the staging alias, not
+by invoking Production rollback. See Vercel's [Instant Rollback eligibility](https://vercel.com/docs/instant-rollback#eligible-deployments)
+and [`vercel alias set`](https://vercel.com/docs/cli/alias#usage) documentation.
 
-Use a dedicated Vercel project with a unique drill-only domain and a separate
-synthetic database. Do not use the Beli Production or staging projects,
-domains, databases, or bypass secret. Keep deployment protection enabled and
-use a drill-project-specific approved access method. Confirm the Vercel
-dashboard is on the dedicated project before every deployment and rollback.
+## Controlled failure
 
-The proposed bad build is a branch-only change to
-`backend/routes/health.py`: when `ROLLBACK_DRILL_MODE=1`, return a degraded
-health status while leaving the service process and database check operational.
-The control is disabled in the known-good source and in the real application
-environments. The bad build should complete successfully and start normally;
-the existing health smoke test then fails on the health response contract.
-Add a focused test for the drill flag in the temporary drill code change. Do not
-merge that change or include it in this documentation PR. Do not create or
-deploy the bad build until the Vercel owner authorizes the isolated project and
-database.
+The local-only code change is limited to `backend/routes/health.py` and focused
+health tests. It returns HTTP 503 with `status: degraded` only when both
+`ROLLBACK_DRILL_MODE=1` and Vercel's system `VERCEL_ENV=preview` are present.
+The flag is disabled by default; a missing or different `VERCEL_ENV` cannot
+activate it. Production reports normal health even if the custom flag were
+mistakenly present. The endpoint still performs its database ping and never
+writes or deletes data. Existing health and smoke-test assertions remain
+unchanged; the existing smoke test should fail because it receives HTTP 503.
 
-The existing deployment workflow only targets the `main` staging alias; the
-reusable smoke-test workflow is called by that workflow and is not a
-branch-targeted drill workflow. Therefore the drill detection command below
-runs the existing smoke test locally against the explicitly configured drill
-API. Its historical `STAGING_*` variable names are retained by the test file;
-set them to drill-only values for this run.
+The project sets `APP_ENVIRONMENT=production` for Preview as well as Production,
+so that setting is not a safe way to distinguish the environments. The guard
+uses Vercel's `VERCEL_ENV` system value instead. Before enabling the custom flag,
+the owner must verify that Vercel system environment variables are available
+and report `preview` for the staging deployment and `production` for Production.
 
-## Procedure after authorization
+The Vercel deployment is immutable and environment-variable changes apply to a
+new deployment, not an already-created one. Enable the Preview flag only for
+the bad deployment, then restore the previously captured known-good deployment
+URL to the staging alias. That previous deployment was created before the flag
+was enabled, so the rollback restores both its old application code and its
+deployment-time environment. Verify the healthy response after the alias
+change, then remove the Preview flag as cleanup and confirm Production settings
+were never changed. Do not rely on separately toggling the flag to make the
+rollback appear successful.
 
-1. Refresh `origin/main` and record the exact good SHA. Link the Vercel CLI in
-   a disposable checkout to the owner-created drill project, not the existing
-   Beli project.
-2. Deploy the good main commit to the drill project's Production environment,
-   with `GIT_SHA` set to that commit. Save the Vercel deployment URL and verify
-   `/api/health` reports that SHA, `status: ok`, and a reachable isolated
-   database. This deployment must be the immediately preceding Production
-   deployment for compatibility with plan limits.
-3. Prepare the controlled health fault on a separate, unmerged drill-code
-   branch or disposable worktree based on the same main commit. Set
-   `ROLLBACK_DRILL_MODE=1` only in the drill project's Production environment.
-   Verify the build succeeds, then deploy it only to the drill project's
-   Production domain. Save the bad deployment URL and commit SHA.
-4. Detect the failure with the existing smoke test, using only the drill API,
-   synthetic test account, and drill-project-specific deployment-protection
-   access. The expected evidence is a failed `test_health_endpoint` assertion
-   because health reports degraded. Record the detection timestamp.
-5. In the Vercel dashboard, open the drill project and choose **Instant
-   Rollback** from its Production deployment tile. Select the saved good
-   deployment. Confirm the dialog lists only the drill domain, then confirm the
-   rollback. The Vercel owner or a project member with rollback permission must
-   perform this step.
-6. Wait for rollback completion. Run
-   `bash scripts/deploy/check-health.sh "$DRILL_API_URL" "$GOOD_SHA"` and rerun
-   the existing focused health smoke test. Verify health reports the good SHA,
-   `status: ok`, and `database: reachable`; capture passing test output and the
-   completion timestamp. Do not use database rollback: the drill must not
-   change schema or non-synthetic data.
+## Approved staging procedure
 
-The health script reads `VERCEL_AUTOMATION_BYPASS_SECRET` only if it is present
-in the environment. Do not commit or record any token, bypass value, or test
-password. Keep drill credentials in the approved secret store or a secure local
-environment file outside the repository.
+Run this only after team approval and Vercel owner authorization. The deployment
+is a Preview build on the existing Vercel project, attached temporarily to the
+existing staging alias. It must never use `--prod` or the Production domain.
+The normal GitHub staging workflow only deploys `main`, so do not dispatch it
+from the drill branch. Use the owner's approved Vercel CLI session linked to
+the existing project. The failure branch is intentionally not pushed because a
+push could trigger an external deployment.
 
-### Command outline
+1. In Vercel, confirm the project and exact staging custom domain, confirm the
+   Production domain is separate, verify a staging-only database, and check
+   Preview/Production `VERCEL_ENV` values. Save the known-good URL and SHA
+   above. Confirm the baseline still returns healthy status and a reachable
+   database.
+2. Record the failure branch SHA after the team authorizes it to be made
+   available for deployment. In the Vercel project, set
+   `ROLLBACK_DRILL_MODE=1` for Preview only. Do not change Production
+   variables. Deploy that source to Preview using the owner's linked project
+   and approved CLI credentials. A safe command shape is:
 
-Run only after owner approval and after confirming the linked project name and
-domain are drill-only. Use a disposable checkout so existing workspace files
-remain untouched.
+   ```bash
+   vercel deploy --yes --environment=preview \
+     --meta githubCommitRef=sara/rollback-drill-failure \
+     --env "GIT_SHA=$BAD_SHA"
+   ```
 
-```bash
-git fetch origin main
-GOOD_SHA=$(git rev-parse origin/main)
-npx vercel@66.6.0 link --project <drill-project-name> --scope <team>
-npx vercel@66.6.0 deploy --prod --yes --env "GIT_SHA=$GOOD_SHA"
+   Capture the returned unique Preview URL. Do not assign the staging alias
+   until the team confirms the build succeeded and the owner verifies that the
+   target deployment is Preview. Then assign only the staging domain:
 
-DRILL_API_URL="https://<drill-domain>/api"
-bash scripts/deploy/check-health.sh "$DRILL_API_URL" "$GOOD_SHA"
-```
+   ```bash
+   vercel alias set "$BAD_PREVIEW_URL" "beli-for-vandy-staging.vercel.app"
+   ```
 
-After the separately authorized bad-code commit is deployed, run the smoke
-test with secure environment values already supplied by the approved secret
-store:
+   The owner should verify the alias listing and affected domain before
+   confirming the operation. If the team does not approve temporarily changing
+   the shared staging alias, stop here; use a separate isolated project instead.
+3. Run the existing health check against the staging API with the expected bad
+   SHA. It should fail on the non-200 status or degraded health. Then run the
+   existing focused smoke test with the staging-only test credentials and
+   approved Vercel protection bypass, if protection requires it:
 
-```bash
-STAGING_API_URL="$DRILL_API_URL" \
-STAGING_TEST_USERNAME="$DRILL_TEST_USERNAME" \
-STAGING_TEST_PASSWORD="$DRILL_TEST_PASSWORD" \
-VERCEL_AUTOMATION_BYPASS_SECRET="$DRILL_BYPASS_SECRET" \
-.venv/bin/python -m pytest smoke-tests/smoke_test.py -k test_health_endpoint -v
-```
+   ```bash
+   bash scripts/deploy/check-health.sh \
+     "https://beli-for-vandy-staging.vercel.app/api" "$BAD_SHA"
 
-Expect this command to fail before rollback. It must pass after rollback. Do not
-run the command with the existing staging or Production URL. The health script
-retries for up to five minutes, so use the focused smoke test to capture a
-timely failure and the health script for post-rollback verification.
+   STAGING_API_URL="https://beli-for-vandy-staging.vercel.app/api" \
+   STAGING_TEST_USERNAME="$STAGING_TEST_USERNAME" \
+   STAGING_TEST_PASSWORD="$STAGING_TEST_PASSWORD" \
+   .venv/bin/python -m pytest smoke-tests/smoke_test.py \
+     -k test_health_endpoint -v
+   ```
 
-The rollback action can also be performed by an authorized owner/member with
-the CLI, targeting the saved good deployment URL:
+   Supply secrets through the approved secure environment, never shell history,
+   screenshots, or repository files. Record the first failed health/smoke
+   result timestamp in UTC. The current GitHub staging workflow will not run
+   for this branch because it is guarded to `main`.
+4. In the Vercel dashboard, open Deployments for the same project. Confirm the
+   saved known-good Preview URL and SHA, then have the owner (or authorized
+   project member) reassign the staging alias to that deployment. The equivalent
+   CLI operation is:
 
-```bash
-npx vercel@66.6.0 rollback "<good-drill-deployment-url>"
-npx vercel@66.6.0 rollback status
-bash scripts/deploy/check-health.sh "$DRILL_API_URL" "$GOOD_SHA"
-```
+   ```bash
+   vercel alias set \
+     "https://beli-for-vandy-9qkzvkb78-helen-wus-projects.vercel.app" \
+     "beli-for-vandy-staging.vercel.app"
+   ```
+
+   This is a staging custom-alias reassignment, not Vercel Instant Rollback.
+   Confirm the dashboard lists only the staging domain as affected before
+   confirming. Do not use `vercel rollback`, `vercel promote`, `--prod`, or
+   select the Production domain.
+5. Verify recovery with the existing health script and the complete existing
+   staging smoke suite. Confirm the health response reports the known-good full
+   SHA, `status: ok`, and `database: reachable`; confirm health, API, login,
+   rejected bad credentials, and review journey pass. Verify the frontend loads
+   on the staging alias and Production remains unchanged. Capture passing
+   outputs and the completion timestamp in UTC. Afterward, remove
+   `ROLLBACK_DRILL_MODE` from Preview and confirm Production configuration was
+   not changed.
 
 ## Recovery-time measurement
 
-Start the timer when the failing health smoke test first reports failure. Stop
-it after Vercel reports the rollback complete and both the post-rollback health
-check and focused smoke test pass for `GOOD_SHA`. Record both timestamps in UTC
-and report elapsed time as verified recovery time. Do not count the later code
-fix or cleanup as part of this measurement.
+Start at the UTC timestamp of the first failed health/smoke result. Stop only
+after the staging alias points at the saved known-good deployment and both its
+health check and smoke suite pass for the expected SHA with a reachable
+database. Report the elapsed interval as detection-to-verified-recovery time;
+do not include later code cleanup.
 
 ## Responsibilities
 
-### Preparation that does not require Vercel owner permissions
+### Preparation without Vercel owner permissions
 
-- Review the linked successful staging workflow and save its evidence URLs.
-- Prepare a disposable checkout and document the proposed fault and test.
-- After authorization, prepare the unmerged drill-code change and run local
-  checks without deploying it.
-- Record smoke-test output and recovery timestamps if the owner grants access
-  to the isolated deployment and its approved test credentials.
+- Review the successful staging run and prepare the known-good SHA and links.
+- Keep the failure branch local; run its tests and build checks without
+  deploying or pushing it.
+- Prepare commands, recording outline, expected failure and recovery evidence.
+- Once the owner authorizes the operation, observe checks and record UTC
+  timestamps without handling or disclosing project secrets.
 
 ### Vercel owner or authorized project administrator
 
-- Create the isolated Vercel project and unique drill domain; confirm no Beli
-  staging or Production domain is attached.
-- Configure a separate synthetic database, CORS origin, secure cookie and
-  runtime settings, and project-specific deployment protection.
-- Grant a suitably limited project role or perform the deployments and
-  rollback. Rollback capability depends on Vercel plan and assigned role.
-- Provide the approved secure method for accessing protected drill
-  deployments; do not reuse the existing project's bypass secret.
-- Confirm the project and affected domain in the dashboard immediately before
-  deploying the bad build and before confirming rollback.
-
-No change to GitHub branch protection, security gates, or repository secrets is
-required by this plan. The drill-code change must remain unmerged.
+- Confirm the team has approved temporary use of the shared staging alias and
+  verify the Preview and Production domains are distinct.
+- Confirm the Preview and Production databases are isolated and the application
+  cannot reach shared/Production data from Preview.
+- Confirm `VERCEL_ENV` is present and is `preview` / `production` in the
+  respective runtime, and approve setting the flag in Preview only.
+- Make the local failure branch available through the owner's approved process,
+  deploy it to Preview without `--prod`, and verify the unique Preview URL.
+- Assign and restore only the staging alias; check the affected domain before
+  every confirmation. Confirm that the role/plan allows this alias operation.
+- Supply an approved secure method for the protected health/smoke request and
+  remove the Preview flag after the drill. Do not share secrets in the video.
 
 ## Final video evidence checklist
 
-- [ ] Good deployment shows the exact main SHA and isolated drill domain.
-- [ ] Good deployment health shows `status: ok` and database reachable.
-- [ ] Bad deployment shows a successful build/start and its distinct SHA.
-- [ ] Failed smoke output shows `test_health_endpoint` detecting degraded
-      runtime health; capture the detection timestamp.
-- [ ] Vercel rollback dialog shows the saved good deployment and only the drill
-      domain before confirmation.
-- [ ] Vercel shows rollback completion and the restored good deployment.
-- [ ] Post-rollback health and smoke checks pass at the good SHA.
-- [ ] Capture the final UTC time and calculated detection-to-verified-recovery
-      duration.
-- [ ] Keep credentials, bypass values, and real-user data out of the recording.
+- [ ] Known-good staging URL, SHA, healthy status, and reachable database.
+- [ ] Successful Preview build for the distinct bad SHA.
+- [ ] Vercel dashboard shows only the staging alias attached to the bad Preview.
+- [ ] Failed health check or smoke-test output and UTC detection timestamp.
+- [ ] Vercel dashboard shows staging alias reassigned to the saved good Preview.
+- [ ] Passing post-recovery health and all five smoke tests at the known-good SHA.
+- [ ] Production domain and configuration remain unchanged.
+- [ ] UTC recovery timestamp and calculated elapsed time.
+- [ ] No passwords, tokens, bypass values, or real-user data appear in the video.
