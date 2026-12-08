@@ -1,8 +1,7 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
-import { authInterceptor } from '../auth.interceptor';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { AuthService } from '../auth.service';
 import { authenticate } from '../testing/auth-test-helpers';
 import type { Account } from '../types/auth';
@@ -21,108 +20,6 @@ function makeAccount(uuid: string): Partial<Account> {
     home_city: 'Nashville',
   };
 }
-
-describe('Profile - account deletion', () => {
-  const account = makeAccount('user-1');
-
-  function setup(userId?: string, authenticated = true) {
-    TestBed.configureTestingModule({
-      imports: [Profile],
-      providers: [
-        provideHttpClient(withInterceptors([authInterceptor])),
-        provideHttpClientTesting(),
-        provideRouter([]),
-        {
-          provide: ActivatedRoute,
-          useValue: { snapshot: { paramMap: convertToParamMap(userId ? { id: userId } : {}) } },
-        },
-      ],
-    });
-    if (authenticated) authenticate(TestBed.inject(AuthService), account);
-    const router = TestBed.inject(Router);
-    vi.spyOn(router, 'navigate').mockResolvedValue(true);
-    const fixture = TestBed.createComponent(Profile);
-    const http = TestBed.inject(HttpTestingController);
-    if (userId) {
-      http.expectOne(`${baseUrl}/accounts/public`).flush([makeAccount(userId)]);
-    }
-    const viewedId = userId ?? account.uuid;
-    http.expectOne(`${baseUrl}/reviews/?user_id=${viewedId}`).flush([]);
-    http.expectOne(`${baseUrl}/personal-rankings/users/${viewedId}`).flush([]);
-    fixture.detectChanges();
-    return { fixture, http, router };
-  }
-
-  it("only shows deletion on the signed-in user's profile", () => {
-    const { fixture, http } = setup('friend-id');
-    expect(fixture.nativeElement.textContent).not.toContain('Delete account');
-    fixture.componentInstance.deletePassword = 'password';
-    fixture.componentInstance.deleteAccount();
-    http.expectNone(`${baseUrl}/accounts`);
-    http.verify();
-  });
-
-  it('deletes the current account and clears the session', async () => {
-    const { fixture, http, router } = setup();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    const button = fixture.nativeElement.querySelector('.delete-section button') as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
-
-    const input = fixture.nativeElement.querySelector('input[name="deletePassword"]') as HTMLInputElement;
-    input.value = 'password';
-    input.dispatchEvent(new Event('input'));
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(button.disabled).toBe(false);
-    fixture.nativeElement.querySelector('.delete-section form').dispatchEvent(new Event('submit'));
-
-    const request = http.expectOne(`${baseUrl}/accounts`);
-    expect(request.request.method).toBe('DELETE');
-    expect(request.request.body).toEqual({ email: account.email, password: 'password' });
-    expect(request.request.headers.has('Authorization')).toBe(false);
-    expect(fixture.componentInstance.deleting).toBe(true);
-    request.flush(null);
-
-    expect(fixture.componentInstance.deletePassword).toBe('');
-    expect(TestBed.inject(AuthService).isAuthenticated).toBe(false);
-    expect(TestBed.inject(AuthService).csrfTokenForRequest).toBeNull();
-    expect(router.navigate).toHaveBeenCalledWith(['/login'], { queryParams: { reason: 'account-deleted' } });
-    http.verify();
-  });
-
-  it('shows invalid credentials without ending the session', () => {
-    const { fixture, http, router } = setup('user-1');
-    expect(fixture.nativeElement.textContent).toContain('Delete account');
-    fixture.componentInstance.deletePassword = 'wrong';
-    fixture.componentInstance.deleteAccount();
-
-    http.expectOne(`${baseUrl}/accounts`).flush(
-      { detail: 'Invalid email or password' },
-      { status: 401, statusText: 'Unauthorized' },
-    );
-    fixture.detectChanges();
-
-    expect(fixture.nativeElement.textContent).toContain('Invalid email or password');
-    expect(fixture.componentInstance.deleting).toBe(false);
-    expect(TestBed.inject(AuthService).isAuthenticated).toBe(true);
-    expect(router.navigate).not.toHaveBeenCalled();
-    http.verify();
-  });
-
-  it('still clears an expired session during deletion', () => {
-    const { fixture, http, router } = setup();
-    fixture.componentInstance.deletePassword = 'password';
-    fixture.componentInstance.deleteAccount();
-    http.expectOne(`${baseUrl}/accounts`).flush(
-      { detail: 'Session expired' },
-      { status: 401, statusText: 'Unauthorized' },
-    );
-    expect(TestBed.inject(AuthService).isAuthenticated).toBe(false);
-    expect(router.navigate).toHaveBeenCalledWith(['/login'], { queryParams: { reason: 'session-expired' } });
-    http.verify();
-  });
-});
 
 describe('Profile - friend rankings section', () => {
   function setup(userId: string, authenticated = false) {

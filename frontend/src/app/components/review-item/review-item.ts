@@ -1,4 +1,4 @@
-import { Component, EventEmitter, inject, Input, OnInit, Output } from '@angular/core';
+import { ChangeDetectorRef, Component, EventEmitter, inject, Input, OnInit, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
@@ -30,6 +30,7 @@ export class ReviewItem implements OnInit {
   private readonly moderationApi = inject(ModerationApi, { optional: true });
   private readonly auth = inject(AuthService);
   private readonly reviewApi = inject(ReviewApi);
+  private readonly cdr = inject(ChangeDetectorRef);
   @Input({ required: true }) review!: Review;
   @Input() authorName = '';
   @Input() locationName = '';
@@ -81,12 +82,15 @@ export class ReviewItem implements OnInit {
     this.reactionError = '';
     this.reactionBusy = true;
     this.reviewApi.setLike(this.review.uuid, !this.review.likedByMe).subscribe({
-      next: (response) => this.updateReactions(response),
+      next: (response) => {
+        this.updateReactions(response);
+        this.cdr.detectChanges();
+      },
       error: () => {
         this.reactionBusy = false;
         this.reactionError = 'Could not update your like. Please try again.';
+        this.cdr.detectChanges();
       },
-      complete: () => this.reactionBusy = false,
     });
   }
 
@@ -100,12 +104,13 @@ export class ReviewItem implements OnInit {
       next: (response) => {
         this.updateReactions(response);
         this.commentText = '';
+        this.cdr.detectChanges();
       },
       error: () => {
         this.reactionBusy = false;
         this.reactionError = 'Could not add your comment. Please try again.';
+        this.cdr.detectChanges();
       },
-      complete: () => this.reactionBusy = false,
     });
   }
 

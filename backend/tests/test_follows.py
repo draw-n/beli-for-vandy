@@ -1,4 +1,5 @@
 import pytest
+from auth_helpers import session_cookie_headers
 
 
 FOLLOW_DATA = {
@@ -56,14 +57,15 @@ async def test_get_follows(client):
 
     second_follow = {
         **FOLLOW_DATA,
-        "from_user_id": "user-789",
+        "from_user_id": "ava",
         "to_user_id": "user-123",
         "is_mutual": True,
     }
 
     await client.post(
         "/follows/",
-        json=second_follow
+        json=second_follow,
+        headers=session_cookie_headers("ava"),
     )
 
     response = await client.get("/follows/")
@@ -78,9 +80,9 @@ async def test_get_follows(client):
     assert data[0]["to_user_id"] == "user-456"
     assert data[0]["is_mutual"] is False
 
-    assert data[1]["from_user_id"] == "user-123"
+    assert data[1]["from_user_id"] == "ava"
     assert data[1]["to_user_id"] == "user-123"
-    assert data[1]["is_mutual"] is True
+    assert data[1]["is_mutual"] is False
 
 
 @pytest.mark.asyncio
@@ -157,7 +159,7 @@ async def test_update_follow(client):
     # Updated fields
     assert data["from_user_id"] == "user-123"
     assert data["to_user_id"] == "user-123"
-    assert data["is_mutual"] is True
+    assert data["is_mutual"] is False
 
     # Unchanged field
     assert data["created_at"] == FOLLOW_DATA["created_at"]
@@ -172,7 +174,7 @@ async def test_update_only_is_mutual_keeps_other_fields(client):
 
     assert response.status_code == 200
     data = response.json()
-    assert data["is_mutual"] is True
+    assert data["is_mutual"] is False
     assert data["from_user_id"] == FOLLOW_DATA["from_user_id"]
     assert data["to_user_id"] == FOLLOW_DATA["to_user_id"]
 
@@ -188,7 +190,7 @@ async def test_update_persists_in_database(client):
     get_response = await client.get(f"/follows/{follow_id}")
 
     assert get_response.status_code == 200
-    assert get_response.json()["is_mutual"] is True
+    assert get_response.json()["is_mutual"] is False
 
 
 @pytest.mark.asyncio
@@ -294,19 +296,20 @@ async def test_delete_follow_not_found(client):
 
 @pytest.mark.asyncio
 async def test_follow_back_flow(client):
-    # Ava follows you
+    # Ava follows you using Ava's own authenticated session.
     incoming = await client.post(
         "/follows/",
         json={
             "from_user_id": "ava",
-            "to_user_id": "me",
+            "to_user_id": "user-123",
             "is_mutual": False,
             "created_at": "2026-09-23T18:30:00",
         },
+        headers=session_cookie_headers("ava"),
     )
     incoming_id = incoming.json()["uuid"]
 
-    # You follow back (POST with is_mutual true, then PUT her row)
+    # You follow back; the server derives mutual status from the reciprocal row.
     outgoing = await client.post(
         "/follows/",
         json={
@@ -317,11 +320,13 @@ async def test_follow_back_flow(client):
         },
     )
     assert outgoing.status_code == 200
+    assert outgoing.json()["is_mutual"] is True
 
-    put_response = await client.put(
-        f"/follows/{incoming_id}", json={"is_mutual": True}
+    # The current user still cannot modify Ava's relationship directly.
+    forbidden_update = await client.put(
+        f"/follows/{incoming_id}", json={"is_mutual": False}
     )
-    assert put_response.status_code == 200
+    assert forbidden_update.status_code == 403
 
     follows = (await client.get("/follows/")).json()
 
@@ -331,43 +336,55 @@ async def test_follow_back_flow(client):
 
 @pytest.mark.asyncio
 async def test_unfollow_mutual_flow(client):
-    mine = await client.post(
-        "/follows/",
-        json={
-            "from_user_id": "me",
-            "to_user_id": "ava",
-            "is_mutual": True,
-            "created_at": "2026-09-23T18:30:00",
-        },
-    )
     theirs = await client.post(
         "/follows/",
         json={
             "from_user_id": "ava",
-            "to_user_id": "me",
-            "is_mutual": True,
+            "to_user_id": "user-123",
+            "is_mutual": False,
+            "created_at": "2026-09-23T18:30:00",
+        },
+        headers=session_cookie_headers("ava"),
+    )
+    mine = await client.post(
+        "/follows/",
+        json={
+            "from_user_id": "user-123",
+            "to_user_id": "ava",
+            "is_mutual": False,
             "created_at": "2026-09-24T18:30:00",
         },
     )
 
-    my_id = mine.json()["uuid"]
     their_id = theirs.json()["uuid"]
+    my_id = mine.json()["uuid"]
+    assert mine.json()["is_mutual"] is True
 
-    # You unfollow (DELETE your row, then PUT her row to not mutual)
+    # Unfollowing clears the reciprocal relationship on the server.
     delete_response = await client.delete(f"/follows/{my_id}")
     assert delete_response.status_code == 200
-
-    put_response = await client.put(
-        f"/follows/{their_id}", json={"is_mutual": False}
+    forbidden_update = await client.put(
+        f"/follows/{their_id}", json={"is_mutual": True}
     )
-    assert put_response.status_code == 200
+    assert forbidden_update.status_code == 403
 
     follows = (await client.get("/follows/")).json()
 
     assert len(follows) == 1
     assert follows[0]["uuid"] == their_id
-    assert follows[0]["from_user_id"] == "user-123"
+    assert follows[0]["from_user_id"] == "ava"
     assert follows[0]["is_mutual"] is False
+
+
+@pytest.mark.asyncio
+async def test_follow_cannot_claim_mutual_without_reciprocal_follow(client):
+    response = await client.post(
+        "/follows/",
+        json={**FOLLOW_DATA, "is_mutual": True},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["is_mutual"] is False
 
 
 # ---------------------------------------------------------------

@@ -1,6 +1,7 @@
 import pytest
 
 import database
+from auth_helpers import session_cookie_headers
 
 REVIEW_DATA = {
     "user_id": "user-123",
@@ -169,6 +170,16 @@ async def test_review_endpoints_accept_newer_moderation_statuses(client, status)
 
 @pytest.mark.asyncio
 async def test_friend_feed_returns_mutual_friend_reviews_in_pages_of_ten(client):
+    await client.post(
+        "/follows/",
+        json={
+            "from_user_id": "user-456",
+            "to_user_id": "user-123",
+            "is_mutual": False,
+            "created_at": "2026-09-22T18:30:00",
+        },
+        headers=session_cookie_headers("user-456"),
+    )
     await client.post(
         "/follows/",
         json={

@@ -216,7 +216,15 @@ describe('Location review ownership menu', () => {
     http.expectOne('http://localhost:8000/accounts/public').flush([
       { uuid: 'author', first_name: 'Ava', last_name: 'Martin' },
     ]);
-    http.expectOne('http://localhost:8000/follows/').flush([]);
+    http.expectOne('http://localhost:8000/follows/').flush([
+      {
+        uuid: 'follow-incoming',
+        from_user_id: 'author',
+        to_user_id: 'me',
+        is_mutual: false,
+        created_at: '2026-01-02T00:00:00Z',
+      },
+    ]);
 
     fixture.detectChanges();
     await fixture.whenStable();
@@ -230,15 +238,16 @@ describe('Location review ownership menu', () => {
     expect(followRequest.request.body).toEqual(expect.objectContaining({
       from_user_id: 'me',
       to_user_id: 'author',
-      is_mutual: false,
+      is_mutual: true,
     }));
     followRequest.flush({
       uuid: 'follow-author',
       from_user_id: 'me',
       to_user_id: 'author',
-      is_mutual: false,
+      is_mutual: true,
       created_at: '2026-01-03T00:00:00Z',
     });
+    http.expectNone('http://localhost:8000/follows/follow-incoming');
 
     fixture.detectChanges();
     const followingButton = fixture.nativeElement.querySelector(
@@ -247,6 +256,10 @@ describe('Location review ownership menu', () => {
     expect(followingButton.textContent).toContain('Following');
     expect(followingButton.disabled).toBe(true);
     expect(fixture.componentInstance.hall!.friendRating).toBe(9);
+    const incomingFollows = (fixture.componentInstance as unknown as {
+      incomingFollows: Map<string, { is_mutual: boolean }>;
+    }).incomingFollows;
+    expect(incomingFollows.get('author')?.is_mutual).toBe(true);
     http.verify();
   });
 
