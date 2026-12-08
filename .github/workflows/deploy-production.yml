@@ -47,7 +47,7 @@ jobs:
           git merge-base --is-ancestor "$sha" origin/main
           latest=$(gh api --paginate --slurp \
             "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-staging.yml/runs?branch=main&per_page=100" \
-            --jq "[.[].workflow_runs[] | select(.head_sha == \"$sha\" and (.event == \"push\" or .event == \"workflow_dispatch\"))] | sort_by(.created_at) | last | .conclusion // \"missing\"")
+            | jq -r --arg sha "$sha" '[.[].workflow_runs[] | select(.head_sha == $sha and (.event == "push" or .event == "workflow_dispatch"))] | sort_by(.created_at) | last | .conclusion // "missing"')
           if [ "$latest" != success ]; then
             echo "::error::The latest staging run for $sha is not successful: $latest."
             exit 1
