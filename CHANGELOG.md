@@ -7,6 +7,14 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 Changes not yet assigned to a release belong here.
 
+## [1.0.1] - Planned
+
+### Fixed
+- Corrected paginated staging-run lookup in the production release workflow.
+
+### Changed
+- Restricted rollback-drill health failures to Vercel Preview deployments.
+
 ## [1.0.0-rc1] - Planned
 
 ### Added
