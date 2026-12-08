@@ -114,3 +114,40 @@ async def test_smoke_suite_uses_session_authentication(
     protected_client = SimpleNamespace(post=lambda *args, **kwargs: protected_response)
     with pytest.raises(AssertionError, match="Expected application credential rejection"):
         smoke.test_login_bad_credentials_rejected(protected_client)
+
+
+@pytest.mark.asyncio
+async def test_existing_health_smoke_assertion_detects_rollback_drill(
+    mock_db, monkeypatch
+):
+    monkeypatch.setenv("STAGING_API_URL", "https://drill.example/api")
+    monkeypatch.setenv("STAGING_TEST_USERNAME", "drill-user")
+    monkeypatch.setenv("STAGING_TEST_PASSWORD", "synthetic-password")
+    monkeypatch.setenv("APP_ENVIRONMENT", "production")
+    monkeypatch.setenv("SESSION_COOKIE_SECURE", "true")
+    monkeypatch.setenv("VERCEL_ENV", "preview")
+    monkeypatch.setenv("ROLLBACK_DRILL_MODE", "1")
+    monkeypatch.setenv("GIT_SHA", "drill-sha")
+    monkeypatch.setattr(routes.health, "client", mock_db.client)
+
+    smoke_path = Path(__file__).resolve().parents[2] / "smoke-tests" / "smoke_test.py"
+    spec = importlib.util.spec_from_file_location("rollback_drill_smoke_test", smoke_path)
+    assert spec is not None and spec.loader is not None
+    smoke = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(smoke)
+
+    drill_response = await routes.health.health()
+    response = httpx.Response(
+        status_code=drill_response.status_code,
+        content=drill_response.body,
+        headers=drill_response.headers,
+        request=httpx.Request("GET", "https://drill.example/api/health"),
+    )
+    assert response.status_code == 503
+
+    class LocalSmokeClient:
+        def get(self, _url):
+            return response
+
+    with pytest.raises(AssertionError, match=r"Health check failed \(503\)"):
+        smoke.test_health_endpoint(LocalSmokeClient())
