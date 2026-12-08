@@ -9,10 +9,14 @@ rollback requirements are documented in
 The `Security gate` job in the `CI` workflow runs in parallel with `Quality gate` for every
 pull request targeting `main` and every push to `main`. It runs Semgrep against
 backend and Angular application source, `pip-audit` against the pinned Python
-requirements, `npm audit --audit-level=high` against the frontend lockfile, and
+requirements, `npm audit --omit=dev --audit-level=high` against the frontend
+lockfile, and
 Gitleaks across all fetched Git history. Scanner steps use `if: !cancelled()` so
 one scanner finding does not skip later scanners; their nonzero exits still fail
-the job. Docker deployment waits for both gates and remains limited to pushes to `main`.
+the job. The separate Docker workflow builds on pull requests and publishes
+images on pushes to `main`; it does not wait for these CI jobs. Production
+deployment follows the separate release process in the
+[operations runbook](../ops/RUNBOOK.md).
 
 The SAST scanner uses Semgrep CLI 1.182.0 and the maintained `p/python` and
 `p/typescript` rulesets. It scans application source and excludes test files,
@@ -43,7 +47,8 @@ the course definitions determine the team’s final classification.
 
 `pip-audit` 2.10.1 audits the pinned backend requirements and exits nonzero on
 any reported vulnerable dependency; it does not expose a reliable severity
-threshold. `npm audit` uses npm 11.7.0 and fails at High or Critical. Gitleaks
+threshold. `npm audit` uses npm 11.7.0, omits development dependencies, and fails
+at High or Critical. Gitleaks
 8.30.1 scans full history with full redaction. Its only ignored fingerprint is a
 reviewed synthetic mock-cookie fixture, recorded in `.gitleaksignore`; this
 does not exclude the file, rule, or commit from scanning, and other findings
@@ -90,7 +95,7 @@ semgrep scan --config p/python --config p/typescript --metrics=off \
   > /tmp/beli-semgrep-results.json
 python3 scripts/security/check_semgrep_results.py /tmp/beli-semgrep-results.json
 pip-audit --requirement backend/requirements-dev.txt --format=columns
-(cd frontend && npm exec --yes --package=npm@11.7.0 -- npm audit --audit-level=high)
+(cd frontend && npm exec --yes --package=npm@11.7.0 -- npm audit --omit=dev --audit-level=high)
 docker run --rm -v "$PWD:/path" -w /path \
   ghcr.io/gitleaks/gitleaks@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb \
   git --redact=100 --log-opts=--all .
