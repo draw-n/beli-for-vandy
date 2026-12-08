@@ -57,15 +57,15 @@ uses Vercel's `VERCEL_ENV` system value instead. Before enabling the custom flag
 the owner must verify that Vercel system environment variables are available
 and report `preview` for the staging deployment and `production` for Production.
 
-The Vercel deployment is immutable and environment-variable changes apply to a
-new deployment, not an already-created one. Enable the Preview flag only for
-the bad deployment, then restore the previously captured known-good deployment
-URL to the staging alias. That previous deployment was created before the flag
-was enabled, so the rollback restores both its old application code and its
-deployment-time environment. Verify the healthy response after the alias
-change, then remove the Preview flag as cleanup and confirm Production settings
-were never changed. Do not rely on separately toggling the flag to make the
-rollback appear successful.
+Pass the flag with Vercel CLI's deployment-scoped runtime `--env` option on the
+single bad Preview deployment. Do not add it to the project's Preview
+environment variables, which could affect unrelated Preview deployments. Vercel
+deployments are immutable; restoring the previously captured known-good URL to
+the staging alias restores its earlier code and deployment-time environment.
+The bad deployment retains its flag at its unique URL but must remain unaliased
+after recovery. The owner can remove that deployment after capturing evidence.
+Do not rely on separately toggling a project variable to make rollback appear
+successful.
 
 ## Approved staging procedure
 
@@ -83,15 +83,17 @@ push could trigger an external deployment.
    above. Confirm the baseline still returns healthy status and a reachable
    database.
 2. Record the failure branch SHA after the team authorizes it to be made
-   available for deployment. In the Vercel project, set
-   `ROLLBACK_DRILL_MODE=1` for Preview only. Do not change Production
-   variables. Deploy that source to Preview using the owner's linked project
-   and approved CLI credentials. A safe command shape is:
+   available for deployment. Deploy that source to Preview using the owner's
+   linked project and approved CLI credentials. Pass the flag only to this
+   deployment with `--env`; do not change project-wide Preview or Production
+   variables. A safe command shape is:
 
    ```bash
    vercel deploy --yes --environment=preview \
+     --meta githubDeployment=1 \
      --meta githubCommitRef=sara/rollback-drill-failure \
-     --env "GIT_SHA=$BAD_SHA"
+     --env "GIT_SHA=$BAD_SHA" \
+     --env "ROLLBACK_DRILL_MODE=1"
    ```
 
    Capture the returned unique Preview URL. Do not assign the staging alias
@@ -145,9 +147,9 @@ push could trigger an external deployment.
    SHA, `status: ok`, and `database: reachable`; confirm health, API, login,
    rejected bad credentials, and review journey pass. Verify the frontend loads
    on the staging alias and Production remains unchanged. Capture passing
-   outputs and the completion timestamp in UTC. Afterward, remove
-   `ROLLBACK_DRILL_MODE` from Preview and confirm Production configuration was
-   not changed.
+   outputs and the completion timestamp in UTC. Afterward, keep the bad
+   deployment unaliased and have the owner remove it if appropriate. Confirm no
+   project-wide environment variables or Production settings were changed.
 
 ## Recovery-time measurement
 
@@ -175,13 +177,15 @@ do not include later code cleanup.
 - Confirm the Preview and Production databases are isolated and the application
   cannot reach shared/Production data from Preview.
 - Confirm `VERCEL_ENV` is present and is `preview` / `production` in the
-  respective runtime, and approve setting the flag in Preview only.
+  respective runtime. Approve passing the fault flag only through this bad
+  deployment's `--env` option, not project-wide settings.
 - Make the local failure branch available through the owner's approved process,
   deploy it to Preview without `--prod`, and verify the unique Preview URL.
 - Assign and restore only the staging alias; check the affected domain before
   every confirmation. Confirm that the role/plan allows this alias operation.
 - Supply an approved secure method for the protected health/smoke request and
-  remove the Preview flag after the drill. Do not share secrets in the video.
+  remove the bad deployment after evidence capture if appropriate. Do not
+  share secrets in the video.
 
 ## Final video evidence checklist
 

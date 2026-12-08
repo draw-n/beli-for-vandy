@@ -21,6 +21,7 @@ def _make_db_client(*, reachable: bool) -> MagicMock:
 async def test_health_ok(monkeypatch):
     monkeypatch.setattr(health_route, "client", _make_db_client(reachable=True))
     monkeypatch.setenv("GIT_SHA", "abc1234")
+    # A normal Preview deployment without its deployment-scoped flag stays healthy.
     monkeypatch.setenv("VERCEL_ENV", "preview")
     monkeypatch.delenv("ROLLBACK_DRILL_MODE", raising=False)
 
@@ -59,6 +60,22 @@ async def test_health_rollback_drill_flag_cannot_degrade_production(monkeypatch)
     monkeypatch.setenv("ROLLBACK_DRILL_MODE", "1")
     monkeypatch.setenv("VERCEL_ENV", "production")
     monkeypatch.setenv("GIT_SHA", "production")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/health")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert response.json()["database"] == "reachable"
+
+
+@pytest.mark.asyncio
+async def test_health_rollback_drill_flag_fails_closed_without_vercel_environment(
+    monkeypatch,
+):
+    monkeypatch.setattr(health_route, "client", _make_db_client(reachable=True))
+    monkeypatch.setenv("ROLLBACK_DRILL_MODE", "1")
+    monkeypatch.delenv("VERCEL_ENV", raising=False)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         response = await ac.get("/health")
